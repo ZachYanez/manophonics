@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Manophonics
 
-## Getting Started
+Manophonics is a marketplace for handmade percussion instruments, built around geographic discovery, country-based browsing, and vendor-managed listings.
 
-First, run the development server:
+The experience is designed to make global instrument discovery feel visual and curated rather than catalog-heavy, while still supporting commerce workflows like carts, orders, and shipment tracking.
+
+## Highlights
+
+- Interactive globe and country-based marketplace discovery
+- Filtering by instrument type, price, and size
+- Vendor listings, profiles, and shipment status workflows
+- Buyer cart and checkout flow with account-aware gating
+- Supabase-backed persistence for listings, orders, and shipping records
+
+## Tech Stack
+
+- Next.js 15 (App Router)
+- TypeScript
+- Supabase
+- Framer Motion
+- react-simple-maps and world-atlas
+
+## Local Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000` after the app starts.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment Setup
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Create a local environment file from `.env.example` and provide the required Supabase values:
 
-## Learn More
+```bash
+cp .env.example .env.local
+```
 
-To learn more about Next.js, take a look at the following resources:
+Expected local variables include:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+If you are standing up the full data layer locally, apply the schema in `supabase/schema.sql` first.
 
-## Deploy on Vercel
+## Data Model Notes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+The current marketplace flow uses tables for:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `profiles`
+- `vendor_listings`
+- `orders`
+- `order_items`
+- `shipments`
+
+## Repository Note
+
+The repo includes static starter marketplace data alongside Supabase-backed flows, which makes it easy to iterate on the browsing experience while the marketplace dataset grows.
