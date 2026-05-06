@@ -1,6 +1,6 @@
-# Manophonics
+# SoundSource
 
-Manophonics is a marketplace for handmade percussion instruments, built around geographic discovery, country-based browsing, and vendor-managed listings.
+SoundSource is a marketplace for handmade percussion instruments, built around geographic discovery, country-based browsing, and vendor-managed listings.
 
 The experience is designed to make global instrument discovery feel visual and curated rather than catalog-heavy, while still supporting commerce workflows like carts, orders, and shipment tracking.
 
