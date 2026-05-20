@@ -2,12 +2,18 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 
-import { marketplaceCountries } from "@/lib/marketplace-data";
+import { instrumentCatalogByCategory, marketplaceCountries } from "@/lib/marketplace-data";
 import { useMarketplace } from "@/lib/marketplace-store";
-import { DEFAULT_PERCUSSION_HS_CODE, getPreferredShippingProvider } from "@/lib/shipping";
+import {
+  CARRIER_PACKAGE_LIMITS,
+  DEFAULT_PERCUSSION_HS_CODE,
+  getPreferredShippingProvider,
+  validateCarrierShippingProfile,
+} from "@/lib/shipping";
 import {
   AccountProfile,
   DutyPaymentTerm,
+  ListingShippingProfile,
   ShippingLabelProvider,
   SizeTier,
   VendorShipFromAddress,
@@ -40,6 +46,7 @@ type ListingFormState = {
   oversized: boolean;
   dutyPaymentTerm: DutyPaymentTerm;
   preferredShippingProvider: ShippingLabelProvider;
+  measurementsConfirmed: boolean;
 };
 
 const emptyListingForm: ListingFormState = {
@@ -69,6 +76,7 @@ const emptyListingForm: ListingFormState = {
   oversized: false,
   dutyPaymentTerm: "dap",
   preferredShippingProvider: "shippo",
+  measurementsConfirmed: false,
 };
 
 const emptyAccountForm: AccountProfile = {
@@ -113,7 +121,6 @@ export function AccountView() {
     logoutAccount,
     addVendorListing,
     buyerOrders,
-    allInstrumentTypes,
     allVendors,
     allListings,
     vendorShipFromAddresses,
@@ -132,6 +139,28 @@ export function AccountView() {
   const [profileForm, setProfileForm] = useState<AccountProfile>(emptyAccountForm);
   const [shipFromForm, setShipFromForm] = useState<VendorShipFromAddress>(emptyShipFromForm);
   const [shipFromMessage, setShipFromMessage] = useState("");
+
+  function listingShippingProfileFromForm(): ListingShippingProfile {
+    return {
+      weightLb: listingForm.packageWeightLb,
+      lengthIn: listingForm.packageLengthIn,
+      widthIn: listingForm.packageWidthIn,
+      heightIn: listingForm.packageHeightIn,
+      originCountrySlug: listingForm.originCountrySlug,
+      hsCode: listingForm.hsCode.trim(),
+      customsDescription: listingForm.customsDescription.trim(),
+      materialsDeclaration: listingForm.materialsDeclaration.trim(),
+      containsEndangeredMaterials: listingForm.containsEndangeredMaterials,
+      citesPermitNumber: listingForm.citesPermitNumber.trim(),
+      declaredValueUsd: listingForm.declaredValueUsd,
+      fragile: listingForm.fragile,
+      insuranceRequested: listingForm.insuranceRequested,
+      insuranceValueUsd: listingForm.insuranceRequested ? listingForm.insuranceValueUsd : undefined,
+      oversized: listingForm.oversized,
+      dutyPaymentTerm: listingForm.dutyPaymentTerm,
+      preferredShippingProvider: listingForm.preferredShippingProvider,
+    };
+  }
 
   useEffect(() => {
     if (!account) {
@@ -177,6 +206,11 @@ export function AccountView() {
     const ids = new Set(matchedVendors.map((vendor) => vendor.id));
     return allListings.filter((listing) => ids.has(listing.vendorId));
   }, [account, allListings, allVendors]);
+
+  const hasDefaultShipFromAddress = useMemo(
+    () => vendorShipFromAddresses.some((address) => address.isDefault),
+    [vendorShipFromAddresses],
+  );
 
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -251,25 +285,25 @@ export function AccountView() {
       return;
     }
 
-    const shippingProfile = {
-      weightLb: listingForm.packageWeightLb,
-      lengthIn: listingForm.packageLengthIn,
-      widthIn: listingForm.packageWidthIn,
-      heightIn: listingForm.packageHeightIn,
-      originCountrySlug: listingForm.originCountrySlug,
-      hsCode: listingForm.hsCode.trim(),
-      customsDescription: listingForm.customsDescription.trim(),
-      materialsDeclaration: listingForm.materialsDeclaration.trim(),
-      containsEndangeredMaterials: listingForm.containsEndangeredMaterials,
-      citesPermitNumber: listingForm.citesPermitNumber.trim(),
-      declaredValueUsd: listingForm.declaredValueUsd,
-      fragile: listingForm.fragile,
-      insuranceRequested: listingForm.insuranceRequested,
-      insuranceValueUsd: listingForm.insuranceRequested ? listingForm.insuranceValueUsd : undefined,
-      oversized: listingForm.oversized,
-      dutyPaymentTerm: listingForm.dutyPaymentTerm,
-      preferredShippingProvider: listingForm.preferredShippingProvider,
-    };
+    const shippingProfile = listingShippingProfileFromForm();
+    const carrierErrors = validateCarrierShippingProfile(shippingProfile);
+    if (carrierErrors.length > 0) {
+      setListingMessage(carrierErrors[0]);
+      return;
+    }
+
+    if (
+      listingForm.preferredShippingProvider !== "manual" &&
+      !listingForm.measurementsConfirmed
+    ) {
+      setListingMessage("Confirm the packed weight and box dimensions before publishing a carrier-label listing.");
+      return;
+    }
+
+    if (listingForm.preferredShippingProvider !== "manual" && !hasDefaultShipFromAddress) {
+      setListingMessage("Save a default shipping origin before publishing a Shippo listing.");
+      return;
+    }
 
     const created = await addVendorListing({
       title: listingForm.title.trim(),
@@ -825,9 +859,9 @@ export function AccountView() {
             </section>
 
             <section className="form-card">
-              <h2>List a handmade instrument</h2>
+              <h2>List your instrument</h2>
               <p className="muted-text">
-                Popular instruments are preloaded, but you can type any custom instrument name.
+                SoundSource is open to any handmade instrument — percussion, guitar, bass, synthesizer, experimental, and everything in between. Select from the catalog or type your own name.
               </p>
 
               <form onSubmit={handleVendorListingSubmit} className="form-grid">
@@ -852,12 +886,14 @@ export function AccountView() {
                     onChange={(event) =>
                       setListingForm((prev) => ({ ...prev, instrumentType: event.target.value }))
                     }
-                    placeholder="Handpan or your own name"
+                    placeholder="e.g. Analog Synthesizer, Handpan, Archtop Guitar…"
                   />
                   <datalist id="instrument-catalog">
-                    {allInstrumentTypes.map((instrument) => (
-                      <option key={instrument} value={instrument} />
-                    ))}
+                    {Object.entries(instrumentCatalogByCategory).map(([category, instruments]) =>
+                      instruments.map((instrument) => (
+                        <option key={`${category}-${instrument}`} value={instrument} label={category} />
+                      ))
+                    )}
                   </datalist>
                 </label>
 
@@ -937,7 +973,7 @@ export function AccountView() {
                 </label>
 
                 <fieldset className="shipping-fieldset full-width-field">
-                  <legend>Shippo / Envia / Zonos shipping fields</legend>
+                  <legend>Shipping fields</legend>
 
                   <div className="shipping-field-grid">
                     <label>
@@ -948,11 +984,12 @@ export function AccountView() {
                           setListingForm((prev) => ({
                             ...prev,
                             preferredShippingProvider: event.target.value as ShippingLabelProvider,
+                            measurementsConfirmed:
+                              event.target.value === "manual" ? prev.measurementsConfirmed : false,
                           }))
                         }
                       >
                         <option value="shippo">Shippo</option>
-                        <option value="envia">Envia</option>
                         <option value="manual">Manual freight quote</option>
                       </select>
                     </label>
@@ -965,7 +1002,8 @@ export function AccountView() {
                           setListingForm((prev) => ({
                             ...prev,
                             originCountrySlug: event.target.value,
-                            preferredShippingProvider: getPreferredShippingProvider(event.target.value),
+                            preferredShippingProvider: getPreferredShippingProvider(),
+                            measurementsConfirmed: false,
                           }))
                         }
                       >
@@ -981,7 +1019,8 @@ export function AccountView() {
                       Weight (lb)
                       <input
                         type="number"
-                        min={0.1}
+                        min={CARRIER_PACKAGE_LIMITS.minWeightLb}
+                        max={CARRIER_PACKAGE_LIMITS.maxWeightLb}
                         step={0.1}
                         required
                         value={listingForm.packageWeightLb}
@@ -989,16 +1028,19 @@ export function AccountView() {
                           setListingForm((prev) => ({
                             ...prev,
                             packageWeightLb: Number(event.target.value || 0),
+                            measurementsConfirmed: false,
                           }))
                         }
                       />
+                      <span className="field-note">Packed weight with box and padding.</span>
                     </label>
 
                     <label>
                       Length (in)
                       <input
                         type="number"
-                        min={1}
+                        min={CARRIER_PACKAGE_LIMITS.minDimensionIn}
+                        max={CARRIER_PACKAGE_LIMITS.maxDimensionIn}
                         step={0.1}
                         required
                         value={listingForm.packageLengthIn}
@@ -1006,16 +1048,19 @@ export function AccountView() {
                           setListingForm((prev) => ({
                             ...prev,
                             packageLengthIn: Number(event.target.value || 0),
+                            measurementsConfirmed: false,
                           }))
                         }
                       />
+                      <span className="field-note">Outside box length.</span>
                     </label>
 
                     <label>
                       Width (in)
                       <input
                         type="number"
-                        min={1}
+                        min={CARRIER_PACKAGE_LIMITS.minDimensionIn}
+                        max={CARRIER_PACKAGE_LIMITS.maxDimensionIn}
                         step={0.1}
                         required
                         value={listingForm.packageWidthIn}
@@ -1023,16 +1068,19 @@ export function AccountView() {
                           setListingForm((prev) => ({
                             ...prev,
                             packageWidthIn: Number(event.target.value || 0),
+                            measurementsConfirmed: false,
                           }))
                         }
                       />
+                      <span className="field-note">Outside box width.</span>
                     </label>
 
                     <label>
                       Height (in)
                       <input
                         type="number"
-                        min={1}
+                        min={CARRIER_PACKAGE_LIMITS.minDimensionIn}
+                        max={CARRIER_PACKAGE_LIMITS.maxDimensionIn}
                         step={0.1}
                         required
                         value={listingForm.packageHeightIn}
@@ -1040,9 +1088,11 @@ export function AccountView() {
                           setListingForm((prev) => ({
                             ...prev,
                             packageHeightIn: Number(event.target.value || 0),
+                            measurementsConfirmed: false,
                           }))
                         }
                       />
+                      <span className="field-note">Outside box height.</span>
                     </label>
 
                     <label>
@@ -1127,7 +1177,6 @@ export function AccountView() {
                         }
                       >
                         <option value="dap">DAP / recipient pays import charges</option>
-                        <option value="ddp">DDP / collect landed cost with Zonos</option>
                       </select>
                     </label>
                   </div>
@@ -1197,6 +1246,20 @@ export function AccountView() {
                         }
                       />
                       Oversized or crated
+                    </label>
+
+                    <label className="toggle-row">
+                      <input
+                        type="checkbox"
+                        checked={listingForm.measurementsConfirmed}
+                        onChange={(event) =>
+                          setListingForm((prev) => ({
+                            ...prev,
+                            measurementsConfirmed: event.target.checked,
+                          }))
+                        }
+                      />
+                      Packed measurements verified
                     </label>
                   </div>
                 </fieldset>

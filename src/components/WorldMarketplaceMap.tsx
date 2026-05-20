@@ -136,7 +136,7 @@ export function WorldMarketplaceMap() {
     <section className="map-wrap">
       <div className="map-meta">
         <p className="eyebrow">GLOBAL MAKER NETWORK</p>
-        <h1>Buy and sell handmade percussion instruments worldwide.</h1>
+        <h1>Buy and sell handmade & boutique electronic instruments worldwide.</h1>
         <p>
           Hover a country for live marketplace stats, then click to explore instruments, vendors,
           and filters by price, size, and instrument type.
@@ -163,7 +163,7 @@ export function WorldMarketplaceMap() {
             height={980}
             className="world-map"
           >
-            <Sphere id="world-sphere" stroke="#f3f3f3" strokeWidth={0.9} fill="#070707" />
+            <Sphere id="world-sphere" stroke="#27272a" strokeWidth={0.9} fill="#0a0a0b" />
             <Geographies geography={geoUrl}>
               {({ geographies }) =>
                 geographies.map((geo) => {
@@ -190,20 +190,20 @@ export function WorldMarketplaceMap() {
                       className={country ? "geo-selectable" : "geo-unselectable"}
                       style={{
                         default: {
-                          fill: active ? "#f6f6f6" : "#1d1d1d",
-                          stroke: "#4f4f4f",
+                          fill: active ? "rgba(0, 242, 255, 0.2)" : "#161618",
+                          stroke: active ? "#00f2ff" : "#27272a",
                           strokeWidth: 0.45,
                           outline: "none",
                         },
                         hover: {
-                          fill: active ? "#ffffff" : "#3b3b3b",
-                          stroke: "#d6d6d6",
+                          fill: active ? "rgba(0, 242, 255, 0.32)" : "#1c1c1f",
+                          stroke: "#00f2ff",
                           strokeWidth: 0.85,
                           outline: "none",
                         },
                         pressed: {
-                          fill: "#cfcfcf",
-                          stroke: "#ffffff",
+                          fill: "rgba(0, 242, 255, 0.45)",
+                          stroke: "#00f2ff",
                           strokeWidth: 0.8,
                           outline: "none",
                         },

@@ -31,17 +31,21 @@ type HoverState = {
 };
 
 type RegionFeatureProperties = {
-  admin?: string;
-  iso?: string;
-  name?: string;
-  postal?: string;
-  type?: string;
+  admin?: string | null;
+  iso?: string | null;
+  name?: string | null;
+  postal?: string | null;
+  type?: string | null;
 };
 
 const geoUrl = "/north-america-admin-1.geojson";
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
+}
+
+function firstTextValue(...values: Array<string | null | undefined>): string | undefined {
+  return values.find((value): value is string => Boolean(value?.trim()));
 }
 
 export function NorthAmericaMarketplaceMap() {
@@ -121,7 +125,9 @@ export function NorthAmericaMarketplaceMap() {
       return;
     }
 
-    const regionCode = properties.iso ?? properties.postal ?? properties.name ?? countrySlug;
+    const countryName = getCountryNameBySlug(countrySlug);
+    const regionName = firstTextValue(properties.name) ?? `${countryName} region`;
+    const regionCode = firstTextValue(properties.iso, properties.postal, properties.name) ?? countrySlug;
     const stats = regionStats.get(regionCode);
     const width = typeof window === "undefined" ? 1440 : window.innerWidth;
     const height = typeof window === "undefined" ? 900 : window.innerHeight;
@@ -130,10 +136,10 @@ export function NorthAmericaMarketplaceMap() {
       x: clamp(event.clientX + 18, 16, width - 304),
       y: clamp(event.clientY + 14, 16, height - 210),
       regionCode,
-      regionName: properties.name ?? "Unknown region",
-      regionType: properties.type ?? "Region",
+      regionName: regionName ?? "Unknown region",
+      regionType: firstTextValue(properties.type) ?? "Region",
       countrySlug,
-      countryName: getCountryNameBySlug(countrySlug),
+      countryName,
       vendorCount: stats?.vendorCount ?? 0,
       listingCount: stats?.listingCount ?? 0,
       samples: stats?.samples ?? [],
@@ -145,7 +151,7 @@ export function NorthAmericaMarketplaceMap() {
     <section className="map-wrap map-wrap-na">
       <div className="map-meta">
         <p className="eyebrow">NORTH AMERICA LAUNCH</p>
-        <h1>Shop handmade percussion by state, province, and territory.</h1>
+        <h1>Shop handmade & boutique electronic instruments by region.</h1>
         <p>
           Hover any region to preview marketplace activity, then click through to the country
           storefront to compare listings, maker ratings, and shipping-ready inventory.
@@ -154,8 +160,6 @@ export function NorthAmericaMarketplaceMap() {
         <div className="map-meta-pills">
           <span>97 hoverable regions</span>
           <span>{launchRegionCount} active maker pockets</span>
-          <span>{launchListings.length} launch listings live</span>
-          <span>{launchVendors.length} verified launch vendors</span>
         </div>
 
         <div className="map-country-links">
@@ -203,8 +207,10 @@ export function NorthAmericaMarketplaceMap() {
                   const properties = (geo.properties ?? {}) as RegionFeatureProperties;
                   const adminName = properties.admin ?? "";
                   const countrySlug = launchCountryAdminToSlug[adminName];
+                  const countryName = countrySlug ? getCountryNameBySlug(countrySlug) : "";
+                  const regionName = firstTextValue(properties.name) ?? (countryName ? `${countryName} region` : undefined);
                   const regionCode =
-                    properties.iso ?? properties.postal ?? properties.name ?? geo.rsmKey;
+                    firstTextValue(properties.iso, properties.postal, properties.name) ?? geo.rsmKey;
                   const stats = regionStats.get(regionCode);
                   const active = Boolean(stats?.active);
 
@@ -223,29 +229,29 @@ export function NorthAmericaMarketplaceMap() {
                       className={countrySlug ? "geo-selectable" : "geo-unselectable"}
                       style={{
                         default: {
-                          fill: active ? "#f0d08e" : "#1c1a18",
-                          stroke: active ? "#fff2d2" : "#6c6660",
-                          strokeWidth: active ? 0.72 : 0.5,
+                          fill: active ? "#3a3a3f" : "#2a2a2e",
+                          stroke: active ? "#6b6b72" : "#3f3f45",
+                          strokeWidth: active ? 0.8 : 0.5,
                           outline: "none",
                         },
                         hover: {
-                          fill: active ? "#ffd98d" : "#403a34",
-                          stroke: "#fff6df",
-                          strokeWidth: 0.95,
+                          fill: "#ffffff",
+                          stroke: "#ffffff",
+                          strokeWidth: 0.9,
                           outline: "none",
                         },
                         pressed: {
-                          fill: "#fff4d1",
+                          fill: "#e8e8e8",
                           stroke: "#ffffff",
-                          strokeWidth: 0.95,
+                          strokeWidth: 1,
                           outline: "none",
                         },
                       }}
                       vectorEffect="non-scaling-stroke"
                       aria-label={
                         countrySlug
-                          ? `Open ${properties.name}, ${getCountryNameBySlug(countrySlug)}`
-                          : properties.name
+                          ? `Open ${regionName ?? "region"}, ${countryName}`
+                          : regionName
                       }
                     />
                   );
@@ -253,17 +259,6 @@ export function NorthAmericaMarketplaceMap() {
               }
             </Geographies>
           </ComposableMap>
-        </div>
-
-        <div className="map-stage-note">
-          <p className="eyebrow">Launch Coverage</p>
-          <strong>
-            North America opens with three country storefronts and region-level discovery.
-          </strong>
-          <span>
-            Buyers can browse by maker pocket first, then compare everything inside the country
-            market without losing the geographic context.
-          </span>
         </div>
 
         <AnimatePresence>

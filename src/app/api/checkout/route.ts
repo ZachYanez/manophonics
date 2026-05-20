@@ -3,8 +3,18 @@ import { NextResponse } from "next/server";
 import { buildListingLogisticsRequest } from "@/lib/logistics/request";
 import { getLogisticsRates } from "@/lib/logistics/server";
 import { marketplaceListings, marketplaceVendors } from "@/lib/marketplace-data";
+import {
+  assertVendorsReadyForAutomatedPayouts,
+  automatedPayoutsEnabled,
+  buildOrderVendorPayoutRows,
+  getVendorPayoutProfiles,
+} from "@/lib/payments/payouts";
 import { createStripeCheckoutSession, isStripeConfigured } from "@/lib/payments/stripe";
-import { calculateCartShipping, getListingShippingProfile } from "@/lib/shipping";
+import {
+  calculateCartShipping,
+  getListingShippingProfile,
+  validateCarrierShippingProfile,
+} from "@/lib/shipping";
 import { getSupabaseAdminClient, requireAuthenticatedUser } from "@/lib/supabase/server";
 import {
   type ProfileRow,
@@ -18,6 +28,7 @@ import { LogisticsContact, LogisticsRate, LogisticsRateSelection } from "@/types
 type CheckoutPayload = {
   lines?: CartLine[];
   selectedRates?: LogisticsRateSelection[];
+  policyAccepted?: boolean;
 };
 
 type CheckoutLine = {
@@ -27,6 +38,8 @@ type CheckoutLine = {
 };
 
 export const dynamic = "force-dynamic";
+
+const CHECKOUT_POLICY_VERSION = "launch-2026-05-18";
 
 function profileRowToAccount(row: ProfileRow, email: string): AccountProfile {
   return {
@@ -87,6 +100,7 @@ async function cleanupOrder(supabase: Awaited<ReturnType<typeof requireAuthentic
   } catch {
     // Best-effort cleanup; the following deletes still remove incomplete local rows.
   }
+  await supabase.from("order_vendor_payouts").delete().eq("order_id", orderId);
   await supabase.from("shipments").delete().eq("order_id", orderId);
   await supabase.from("order_items").delete().eq("order_id", orderId);
   await supabase.from("orders").delete().eq("id", orderId);
@@ -135,6 +149,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: "Your cart is empty." }, { status: 400 });
   }
 
+  if (!payload.policyAccepted) {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "Accept SoundSource final-sale, shipping, customs, and dispute policies before checkout.",
+      },
+      { status: 400 },
+    );
+  }
+
   if (!isStripeConfigured()) {
     return NextResponse.json(
       {
@@ -170,7 +194,8 @@ export async function POST(request: Request) {
 
   const { data: vendorRows, error: listingError } = await dataSupabase
     .from("vendor_listings")
-    .select("*");
+    .select("*")
+    .eq("listing_status", "published");
 
   if (listingError) {
     return NextResponse.json(
@@ -211,12 +236,53 @@ export async function POST(request: Request) {
     });
   }
 
+  const vendorSlugs = checkoutLines.map((line) => vendorSlugForListing(line.listing));
+  let vendorPayoutProfiles = new Map();
+  if (automatedPayoutsEnabled()) {
+    if (!getSupabaseAdminClient()) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: "Automated payouts require the Supabase service role on the checkout server.",
+        },
+        { status: 503 },
+      );
+    }
+
+    try {
+      vendorPayoutProfiles = await getVendorPayoutProfiles(dataSupabase, vendorSlugs);
+      assertVendorsReadyForAutomatedPayouts(vendorPayoutProfiles, vendorSlugs);
+    } catch (error) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Automated payout setup is incomplete for this vendor.",
+        },
+        { status: 409 },
+      );
+    }
+  }
+
   const validatedSelections = new Map<string, LogisticsRateSelection>();
 
   for (const line of checkoutLines) {
     const shippingProfile = getListingShippingProfile(line.listing);
     if (shippingProfile.preferredShippingProvider === "manual") {
       continue;
+    }
+
+    const carrierErrors = validateCarrierShippingProfile(shippingProfile);
+    if (carrierErrors.length > 0) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: `${line.listing.title} is not ready for live shipping: ${carrierErrors[0]}`,
+        },
+        { status: 409 },
+      );
     }
 
     if (!line.selectedRate) {
@@ -233,6 +299,16 @@ export async function POST(request: Request) {
       orderReference: `checkout-${line.listing.id}`,
     });
     const origin = await vendorOriginForListing(dataSupabase, line.listing);
+    if (listingSourceForListing(line.listing) === "custom" && !origin) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message: `${line.listing.title} needs a vendor ship-from address before live shipping can be quoted.`,
+        },
+        { status: 409 },
+      );
+    }
+
     const freshRates = await getLogisticsRates(origin ? { ...rateRequest, origin } : rateRequest);
     const matchedRate = freshRates.rates.find((rate) => rateMatches(rate, line.selectedRate!));
 
@@ -250,7 +326,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           ok: false,
-          message: `Zonos landed cost is required before checking out ${line.listing.title}.`,
+          message: `DDP landed cost is required before checking out ${line.listing.title}.`,
         },
         { status: 409 },
       );
@@ -351,6 +427,31 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: orderItemError.message }, { status: 500 });
   }
 
+  const subtotalCentsByVendor = new Map<string, number>();
+  for (const line of checkoutLines) {
+    const vendorSlug = vendorSlugForListing(line.listing);
+    const lineSubtotalCents = Math.round(line.listing.priceUsd * line.quantity * 100);
+    subtotalCentsByVendor.set(
+      vendorSlug,
+      (subtotalCentsByVendor.get(vendorSlug) ?? 0) + lineSubtotalCents,
+    );
+  }
+
+  const payoutRows = buildOrderVendorPayoutRows({
+    orderId,
+    vendorSubtotals: [...subtotalCentsByVendor.entries()].map(([vendorSlug, subtotalCents]) => ({
+      vendorSlug,
+      subtotalCents,
+    })),
+    profiles: vendorPayoutProfiles,
+  });
+  const { error: payoutError } = await supabase.from("order_vendor_payouts").insert(payoutRows);
+
+  if (payoutError) {
+    await cleanupOrder(supabase, orderId);
+    return NextResponse.json({ ok: false, message: payoutError.message }, { status: 500 });
+  }
+
   const shipmentsPayload = checkoutLines.map((line) => {
     const shippingProfile = getListingShippingProfile(line.listing);
     const selection = validatedSelections.get(line.listing.id);
@@ -418,6 +519,8 @@ export async function POST(request: Request) {
       totalUsd: total,
       successUrl: `${baseUrl}/account?payment=success&order=${orderId}`,
       cancelUrl: `${baseUrl}/cart?payment=cancelled&order=${orderId}`,
+      policyVersion: CHECKOUT_POLICY_VERSION,
+      policyAcceptedAt: new Date().toISOString(),
     });
 
     const { error: paymentUpdateError } = await supabase

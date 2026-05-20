@@ -36,6 +36,7 @@ export function CartView() {
   const [quoteResults, setQuoteResults] = useState<QuoteState>({});
   const [selectedRates, setSelectedRates] = useState<RateState>({});
   const [loadingQuotes, setLoadingQuotes] = useState(false);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
 
   const lineItems = useMemo(() => {
     return cart
@@ -116,6 +117,7 @@ export function CartView() {
   const total = subtotal + shipping + importEstimate;
   const canPlaceOrder =
     Boolean(account) &&
+    policyAccepted &&
     (!requiresLiveQuotes || (accountReadyForLabels && allRequiredQuotesSelected));
 
   function formatRate(rate: LogisticsRate): string {
@@ -231,12 +233,17 @@ export function CartView() {
   }
 
   async function handleCheckout() {
+    if (!policyAccepted) {
+      setCheckoutMessage("Review and accept the final-sale, shipping, and dispute policies before checkout.");
+      return;
+    }
+
     if (requiresLiveQuotes && !allRequiredQuotesSelected) {
       setCheckoutMessage("Select a live shipping option for each shipment first.");
       return;
     }
 
-    const result = await checkoutCart(buildSelections());
+    const result = await checkoutCart(buildSelections(), policyAccepted);
     setCheckoutMessage(result.message);
   }
 
@@ -246,8 +253,8 @@ export function CartView() {
         <p className="eyebrow">SHOPPING CART</p>
         <h1>Your Instruments</h1>
         <p>
-          Buyers now select live Shippo or Envia services during checkout, with Zonos landed cost
-          estimates for DDP shipments when available.
+          Buyers select a live Shippo service during checkout, with manual shipping available for
+          pieces that need a custom quote.
         </p>
       </header>
 
@@ -308,7 +315,7 @@ export function CartView() {
 
                         {landedCost ? (
                           <div className="landed-cost-card">
-                            <strong>Zonos landed cost</strong>
+                            <strong>Import cost estimate</strong>
                             <span>
                               Duties {landedCost.currency} {landedCost.duties.toFixed(2)}
                             </span>
@@ -426,6 +433,26 @@ export function CartView() {
                 Fetch and select a live rate for each carrier-managed shipment before checkout.
               </p>
             ) : null}
+            {!policyAccepted ? (
+              <p className="warning-text">
+                Policy acknowledgement is required before Stripe Checkout opens.
+              </p>
+            ) : null}
+
+            <label className="checkout-policy-ack">
+              <input
+                type="checkbox"
+                checked={policyAccepted}
+                onChange={(event) => setPolicyAccepted(event.target.checked)}
+              />
+              <span>
+                I accept SoundSource final-sale, shipping damage, dispute, customs, and restricted
+                material policies.
+                <Link href="/policies" className="text-link">
+                  Review policies
+                </Link>
+              </span>
+            </label>
 
             <div className="cart-summary-actions">
               <button

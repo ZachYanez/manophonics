@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
+import { notifyShipmentLabelPurchased } from "@/lib/email/notifications";
 import { buyLogisticsLabel, getLogisticsRates } from "@/lib/logistics/server";
+import { validateCarrierShippingProfile } from "@/lib/shipping";
 import { requireAuthenticatedUser } from "@/lib/supabase/server";
 import { type ProfileRow, type ShipmentRow } from "@/lib/supabase/mappers";
 import { getDefaultVendorShipFrom } from "@/lib/vendor-ship-from";
@@ -45,7 +47,7 @@ function shipmentRateFromSnapshot(row: ShipmentRow): LogisticsRate | null {
     return null;
   }
 
-  if (row.selected_rate_provider !== "shippo" && row.selected_rate_provider !== "envia") {
+  if (row.selected_rate_provider !== "shippo") {
     return null;
   }
 
@@ -87,7 +89,7 @@ function requestFromShipment(
       lengthIn: Number(row.package_length_in ?? 0),
       widthIn: Number(row.package_width_in ?? 0),
       heightIn: Number(row.package_height_in ?? 0),
-      content: row.customs_description ?? row.listing_title ?? "Percussion instrument",
+      content: row.customs_description ?? row.listing_title ?? "Handmade musical instrument",
       declaredValueUsd: Number(row.declared_value_usd ?? 0) * quantity,
       fragile: row.fragile ?? true,
       insuranceRequested: row.insurance_requested ?? true,
@@ -98,12 +100,12 @@ function requestFromShipment(
     },
     item: {
       id: row.listing_id,
-      title: row.listing_title ?? "Percussion instrument",
+      title: row.listing_title ?? "Handmade musical instrument",
       sku: row.listing_id,
       quantity,
       priceUsd: Number(row.declared_value_usd ?? 0),
       hsCode: row.hs_code ?? "",
-      customsDescription: row.customs_description ?? "Percussion instrument",
+      customsDescription: row.customs_description ?? "Handmade musical instrument",
       materialsDeclaration: row.materials_declaration ?? "",
       containsEndangeredMaterials: Boolean(row.contains_endangered_materials),
       citesPermitNumber: row.cites_permit_number ?? "",
@@ -128,6 +130,20 @@ function rateMatches(left: LogisticsRate, right: LogisticsRate): boolean {
     left.currency === right.currency &&
     Math.abs(left.amount - right.amount) < 0.01
   );
+}
+
+async function notifyShipmentLabelPurchasedSafely(
+  supabase: Awaited<ReturnType<typeof requireAuthenticatedUser>>["supabase"],
+  shipmentId: string,
+) {
+  try {
+    await notifyShipmentLabelPurchased(supabase, shipmentId);
+  } catch (error) {
+    console.error("[soundsource-email] shipment label notification failed", {
+      shipmentId,
+      error: error instanceof Error ? error.message : error,
+    });
+  }
 }
 
 export async function POST(request: Request) {
@@ -212,7 +228,7 @@ export async function POST(request: Request) {
   const requestedRate = payload.selectedRate ?? shipmentRateFromSnapshot(shipment);
   if (!requestedRate) {
     return NextResponse.json(
-      { message: "Select a Shippo or Envia rate before buying a label." },
+      { message: "Select a Shippo rate before buying a label." },
       { status: 400 },
     );
   }
@@ -225,6 +241,33 @@ export async function POST(request: Request) {
     requestedRate,
     defaultShipFrom,
   );
+  const carrierErrors = validateCarrierShippingProfile({
+    weightLb: baseRequest.parcel.weightLb,
+    lengthIn: baseRequest.parcel.lengthIn,
+    widthIn: baseRequest.parcel.widthIn,
+    heightIn: baseRequest.parcel.heightIn,
+    originCountrySlug: baseRequest.item.originCountrySlug,
+    hsCode: baseRequest.item.hsCode,
+    customsDescription: baseRequest.item.customsDescription,
+    materialsDeclaration: baseRequest.item.materialsDeclaration ?? "",
+    containsEndangeredMaterials: Boolean(baseRequest.item.containsEndangeredMaterials),
+    citesPermitNumber: baseRequest.item.citesPermitNumber,
+    declaredValueUsd: baseRequest.parcel.declaredValueUsd,
+    fragile: baseRequest.parcel.fragile,
+    insuranceRequested: baseRequest.parcel.insuranceRequested,
+    insuranceValueUsd: baseRequest.parcel.insuranceValueUsd,
+    oversized: baseRequest.parcel.oversized,
+    dutyPaymentTerm: baseRequest.dutyPaymentTerm,
+    preferredShippingProvider: requestedRate.provider,
+  });
+
+  if (carrierErrors.length > 0) {
+    return NextResponse.json(
+      { message: `Shipment is not ready for carrier label purchase: ${carrierErrors[0]}` },
+      { status: 409 },
+    );
+  }
+
   const freshRates = await getLogisticsRates(baseRequest);
   const selectedRate = freshRates.rates.find((rate) => rateMatches(rate, requestedRate));
 
@@ -259,6 +302,8 @@ export async function POST(request: Request) {
     if (updateError) {
       return NextResponse.json({ message: updateError.message }, { status: 500 });
     }
+
+    await notifyShipmentLabelPurchasedSafely(supabase, shipment.id);
 
     return NextResponse.json(label);
   } catch (error) {

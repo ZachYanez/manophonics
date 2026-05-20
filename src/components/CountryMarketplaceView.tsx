@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 
-import { getCountryBySlug } from "@/lib/marketplace-data";
+import { getCountryBySlug, instrumentCatalogByCategory } from "@/lib/marketplace-data";
 import { useMarketplace } from "@/lib/marketplace-store";
 import { ListingCard } from "@/components/ListingCard";
 import { VendorCard } from "@/components/VendorCard";
@@ -14,7 +14,7 @@ type Props = {
 type SortMode = "featured" | "price-asc" | "price-desc";
 
 export function CountryMarketplaceView({ countrySlug }: Props) {
-  const { allListings, allVendors, addToCart, allInstrumentTypes } = useMarketplace();
+  const { allListings, allVendors, addToCart } = useMarketplace();
 
   const [instrumentFilter, setInstrumentFilter] = useState("all");
   const [searchText, setSearchText] = useState("");
@@ -88,20 +88,24 @@ export function CountryMarketplaceView({ countrySlug }: Props) {
             onChange={(event) => setInstrumentFilter(event.target.value)}
           >
             <option value="all">All instruments</option>
-            {allInstrumentTypes.map((instrument) => (
-              <option key={instrument} value={instrument}>
-                {instrument}
-              </option>
+            {Object.entries(instrumentCatalogByCategory).map(([category, instruments]) => (
+              <optgroup key={category} label={category}>
+                {instruments.map((instrument) => (
+                  <option key={instrument} value={instrument}>
+                    {instrument}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
         </label>
 
         <label>
-          Search Name (custom allowed)
+          Search
           <input
             value={searchText}
             onChange={(event) => setSearchText(event.target.value)}
-            placeholder="Type any instrument name"
+            placeholder="Guitar, synth, handpan…"
           />
         </label>
 
@@ -157,8 +161,12 @@ export function CountryMarketplaceView({ countrySlug }: Props) {
         ))}
         {filteredListings.length === 0 ? (
           <article className="empty-card">
-            <h3>No matches for these filters</h3>
-            <p>Try widening price or selecting all sizes.</p>
+            <h3>{listingsInCountry.length === 0 ? "No launch listings yet" : "No matches for these filters"}</h3>
+            <p>
+              {listingsInCountry.length === 0
+                ? "Approved maker inventory for this country will appear here after publishing."
+                : "Try widening price or selecting all sizes."}
+            </p>
           </article>
         ) : null}
       </section>

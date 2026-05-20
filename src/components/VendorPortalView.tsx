@@ -250,8 +250,25 @@ export function VendorPortalView() {
       <header className="country-header">
         <p className="eyebrow">VENDOR SHIPPING</p>
         <h1>Rate, label, and track shipments</h1>
-        <p>Quote Shippo and Envia labels, check Zonos landed costs, or confirm tracking manually.</p>
+        <p>Quote Shippo labels or confirm tracking manually for custom shipments.</p>
       </header>
+
+      <article className="policy-callout">
+        <strong>Automated payout timeline</strong>
+        <p>
+          Launch seller fee is 7.5% of item subtotal, inclusive of standard payment processing.
+          New vendors receive a 5% all-in seller fee for their first 30 calendar days after
+          approval or activation.
+        </p>
+        <p>
+          Connected vendors are paid through Stripe Connect after valid tracking marks every
+          shipment for that vendor as delivered. Orders with missing onboarding, disputes, carrier
+          claims, chargebacks, customs issues, or policy reviews move to manual review.
+        </p>
+        <Link href="/policies" className="text-link">
+          Review seller and shipping policies
+        </Link>
+      </article>
 
       {myOrders.length === 0 ? (
         <article className="empty-card">
@@ -368,7 +385,7 @@ export function VendorPortalView() {
 
                       {landedCost ? (
                         <div className="landed-cost-card">
-                          <strong>Zonos landed cost</strong>
+                          <strong>Import cost estimate</strong>
                           <span>Duties {landedCost.currency} {landedCost.duties.toFixed(2)}</span>
                           <span>Taxes {landedCost.currency} {landedCost.taxes.toFixed(2)}</span>
                           <span>Fees {landedCost.currency} {landedCost.fees.toFixed(2)}</span>

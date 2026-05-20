@@ -141,7 +141,7 @@ export function buildOrderLogisticsRequest(args: {
       lengthIn: shippingProfile.lengthIn,
       widthIn: shippingProfile.widthIn,
       heightIn: shippingProfile.heightIn,
-      content: shippingProfile.customsDescription || listing?.title || "Percussion instrument",
+      content: shippingProfile.customsDescription || listing?.title || "Handmade musical instrument",
       declaredValueUsd: shippingProfile.declaredValueUsd * order.quantity,
       fragile: shippingProfile.fragile,
       insuranceRequested: shippingProfile.insuranceRequested,
@@ -152,7 +152,7 @@ export function buildOrderLogisticsRequest(args: {
     },
     item: {
       id: listing?.id ?? order.listingId,
-      title: listing?.title ?? "Percussion instrument",
+      title: listing?.title ?? "Handmade musical instrument",
       sku: order.listingId,
       quantity: order.quantity,
       priceUsd: listing?.priceUsd ?? shippingProfile.declaredValueUsd,
@@ -160,7 +160,7 @@ export function buildOrderLogisticsRequest(args: {
       customsDescription:
         shippingProfile.customsDescription ||
         listing?.instrumentType ||
-        "Percussion instrument",
+        "Handmade musical instrument",
       materialsDeclaration: shippingProfile.materialsDeclaration,
       containsEndangeredMaterials: shippingProfile.containsEndangeredMaterials,
       citesPermitNumber: shippingProfile.citesPermitNumber,

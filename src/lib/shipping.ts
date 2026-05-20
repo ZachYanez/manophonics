@@ -1,6 +1,13 @@
 import { Listing, ListingShippingProfile, ShippingLabelProvider, SizeTier } from "@/types/marketplace";
 
 export const DEFAULT_PERCUSSION_HS_CODE = "9206.00";
+export const CARRIER_PACKAGE_LIMITS = {
+  minWeightLb: 0.25,
+  maxWeightLb: 150,
+  minDimensionIn: 1,
+  maxDimensionIn: 108,
+  maxLengthPlusGirthIn: 165,
+};
 
 const packageDefaultsBySize: Record<
   SizeTier,
@@ -26,8 +33,79 @@ const packageDefaultsBySize: Record<
   },
 };
 
-export function getPreferredShippingProvider(countrySlug: string): ShippingLabelProvider {
-  return countrySlug === "mexico" ? "envia" : "shippo";
+export function getPreferredShippingProvider(): ShippingLabelProvider {
+  return "shippo";
+}
+
+function lengthPlusGirth(lengthIn: number, widthIn: number, heightIn: number): number {
+  const dimensions = [lengthIn, widthIn, heightIn].sort((left, right) => right - left);
+  return dimensions[0] + 2 * (dimensions[1] + dimensions[2]);
+}
+
+function isPositiveFinite(value: number): boolean {
+  return Number.isFinite(value) && value > 0;
+}
+
+export function validateCarrierShippingProfile(profile: ListingShippingProfile): string[] {
+  if (profile.preferredShippingProvider === "manual") {
+    return [];
+  }
+
+  const errors: string[] = [];
+  const providerName = "Shippo";
+  const dimensions = [
+    ["length", profile.lengthIn],
+    ["width", profile.widthIn],
+    ["height", profile.heightIn],
+  ] as const;
+
+  if (!isPositiveFinite(profile.weightLb)) {
+    errors.push(`${providerName} requires a packed package weight.`);
+  } else if (profile.weightLb < CARRIER_PACKAGE_LIMITS.minWeightLb) {
+    errors.push(`Packed weight must be at least ${CARRIER_PACKAGE_LIMITS.minWeightLb} lb.`);
+  } else if (profile.weightLb > CARRIER_PACKAGE_LIMITS.maxWeightLb) {
+    errors.push(`Packed weight must be ${CARRIER_PACKAGE_LIMITS.maxWeightLb} lb or less.`);
+  }
+
+  for (const [label, value] of dimensions) {
+    if (!isPositiveFinite(value)) {
+      errors.push(`${providerName} requires a packed package ${label}.`);
+    } else if (value < CARRIER_PACKAGE_LIMITS.minDimensionIn) {
+      errors.push(`Packed package ${label} must be at least ${CARRIER_PACKAGE_LIMITS.minDimensionIn} in.`);
+    } else if (value > CARRIER_PACKAGE_LIMITS.maxDimensionIn) {
+      errors.push(`Packed package ${label} must be ${CARRIER_PACKAGE_LIMITS.maxDimensionIn} in or less.`);
+    }
+  }
+
+  if (
+    isPositiveFinite(profile.lengthIn) &&
+    isPositiveFinite(profile.widthIn) &&
+    isPositiveFinite(profile.heightIn) &&
+    lengthPlusGirth(profile.lengthIn, profile.widthIn, profile.heightIn) >
+      CARRIER_PACKAGE_LIMITS.maxLengthPlusGirthIn
+  ) {
+    errors.push(
+      `Packed package length plus girth must be ${CARRIER_PACKAGE_LIMITS.maxLengthPlusGirthIn} in or less for carrier labels.`,
+    );
+  }
+
+  if (profile.insuranceRequested && !isPositiveFinite(profile.insuranceValueUsd ?? 0)) {
+    errors.push("Insurance value is required when insurance is requested.");
+  }
+
+  if (!isPositiveFinite(profile.declaredValueUsd)) {
+    errors.push("Declared value is required for carrier labels.");
+  }
+
+  if (!profile.hsCode.trim()) {
+    errors.push("HS code is required for carrier labels.");
+  }
+
+  if (!profile.customsDescription.trim()) {
+    errors.push("Customs description is required for carrier labels.");
+  }
+
+  return errors;
 }
 
 export function getListingShippingProfile(listing: Listing): ListingShippingProfile {
@@ -49,7 +127,7 @@ export function getListingShippingProfile(listing: Listing): ListingShippingProf
     insuranceValueUsd: listing.priceUsd >= 250 ? Math.round(listing.priceUsd) : undefined,
     oversized: listing.size === "large",
     dutyPaymentTerm: "dap",
-    preferredShippingProvider: getPreferredShippingProvider(listing.countrySlug),
+    preferredShippingProvider: getPreferredShippingProvider(),
   };
 }
 

@@ -81,14 +81,6 @@ function countryCode(countrySlug: string): string {
   return countryCodeBySlug[countrySlug] ?? countrySlug.toUpperCase();
 }
 
-function poundsToKilograms(weightLb: number): number {
-  return Number((weightLb * 0.45359237).toFixed(3));
-}
-
-function inchesToCentimeters(lengthIn: number): number {
-  return Number((lengthIn * 2.54).toFixed(2));
-}
-
 function requiredContactFields(contact: LogisticsContact, label: string): string[] {
   const missing: string[] = [];
   const required: Array<keyof LogisticsContact> = [
@@ -232,85 +224,6 @@ function shippoShipmentPayload(request: LogisticsRateRequest): JsonObject {
   return payload;
 }
 
-function enviaAddress(contact: LogisticsContact): JsonObject {
-  return {
-    name: contact.name,
-    company: contact.company,
-    email: contact.email,
-    phone: contact.phone,
-    street: contact.streetAddress,
-    number: "",
-    district: contact.addressLine2 ?? "",
-    city: contact.city,
-    state: contact.region,
-    country: countryCode(contact.countrySlug),
-    postalCode: contact.postalCode,
-    reference: contact.addressLine2 ?? "",
-  };
-}
-
-function enviaPackage(request: LogisticsRateRequest): JsonObject {
-  const packageData: JsonObject = {
-    type: "box",
-    content: request.parcel.content || request.item.customsDescription || request.item.title,
-    amount: request.item.quantity,
-    declaredValue: request.parcel.declaredValueUsd,
-    lengthUnit: "CM",
-    weightUnit: "KG",
-    weight: poundsToKilograms(request.parcel.weightLb),
-    dimensions: {
-      length: inchesToCentimeters(request.parcel.lengthIn),
-      width: inchesToCentimeters(request.parcel.widthIn),
-      height: inchesToCentimeters(request.parcel.heightIn),
-    },
-  };
-
-  if (request.parcel.insuranceRequested) {
-    packageData.insurance = request.parcel.insuranceValueUsd ?? request.parcel.declaredValueUsd;
-  }
-
-  if (isCrossBorder(request)) {
-    packageData.items = [
-      {
-        description: complianceDescription(request),
-        quantity: request.item.quantity,
-        value: request.item.priceUsd,
-        hsCode: request.item.hsCode,
-        countryOfOrigin: countryCode(request.item.originCountrySlug),
-      },
-    ];
-  }
-
-  return packageData;
-}
-
-function enviaShipmentPayload(request: LogisticsRateRequest, carrier: string, service?: string): JsonObject {
-  const payload: JsonObject = {
-    origin: enviaAddress(request.origin),
-    destination: enviaAddress(request.destination),
-    packages: [enviaPackage(request)],
-    shipment: {
-      type: 1,
-      carrier,
-      service,
-    },
-    settings: {
-      currency: "USD",
-      comments: request.orderReference ?? "",
-    },
-  };
-
-  if (isCrossBorder(request)) {
-    payload.customsSettings = {
-      contentType: "MERCHANDISE",
-      incoterm: request.dutyPaymentTerm.toUpperCase(),
-      dutiesPayment: request.dutyPaymentTerm.toUpperCase(),
-    };
-  }
-
-  return payload;
-}
-
 async function readJsonResponse(response: Response): Promise<unknown> {
   const body = await response.text();
   if (!body) {
@@ -392,51 +305,6 @@ function mapShippoRates(json: unknown): LogisticsRate[] {
     .filter((rate): rate is LogisticsRate => Boolean(rate));
 }
 
-function mapEnviaRate(rateValue: unknown, carrierFallback: string, index: number): LogisticsRate | null {
-  const rate = asObject(rateValue);
-  const amount =
-    moneyValue(rate.totalPrice) ||
-    moneyValue(rate.price) ||
-    moneyValue(rate.amount) ||
-    moneyValue(rate.cost);
-  const carrier = stringValue(rate.carrier) ?? carrierFallback;
-  const service =
-    stringValue(rate.service) ??
-    stringValue(rate.serviceCode) ??
-    stringValue(rate.service_code) ??
-    `envia-service-${index}`;
-
-  if (!amount) {
-    return null;
-  }
-
-  return {
-    id: stringValue(rate.id) ?? `envia-${carrier}-${service}-${index}`,
-    provider: "envia",
-    carrier,
-    service,
-    serviceName:
-      stringValue(rate.serviceDescription) ??
-      stringValue(rate.service_name) ??
-      stringValue(rate.name) ??
-      service,
-    amount,
-    currency: stringValue(rate.currency) ?? "USD",
-    eta: stringValue(rate.deliveryEstimate) ?? stringValue(rate.eta),
-    durationTerms: stringValue(rate.deliveryTerms) ?? stringValue(rate.duration_terms),
-  };
-}
-
-function mapEnviaRates(json: unknown, carrier: string): LogisticsRate[] {
-  const object = asObject(json);
-  const data = object.data ?? object.rates ?? object.results;
-  const rawRates = Array.isArray(data) ? data : [data].filter(Boolean);
-
-  return rawRates
-    .map((rate, index) => mapEnviaRate(rate, carrier, index))
-    .filter((rate): rate is LogisticsRate => Boolean(rate));
-}
-
 export async function getShippoRates(request: LogisticsRateRequest): Promise<ProviderResult<LogisticsRate[]>> {
   const token = process.env.SHIPPO_API_TOKEN;
   if (!token) {
@@ -502,114 +370,6 @@ export async function buyShippoLabel(request: LogisticsLabelRequest): Promise<Lo
       stringValue(object.commercial_invoice_url) ?? stringValue(object.commercialInvoiceUrl),
     externalShipmentId:
       stringValue(object.object_id) ?? stringValue(object.objectId) ?? stringValue(object.id),
-  };
-}
-
-function enviaCarriers(selected?: string): string[] {
-  if (selected) {
-    return [selected];
-  }
-
-  const configured = process.env.ENVIA_DEFAULT_CARRIERS ?? "dhl,ups,fedex";
-  return configured
-    .split(",")
-    .map((carrier) => carrier.trim())
-    .filter(Boolean);
-}
-
-export async function getEnviaRates(request: LogisticsRateRequest): Promise<ProviderResult<LogisticsRate[]>> {
-  const token = process.env.ENVIA_API_KEY;
-  if (!token) {
-    return { warnings: ["Envia is not configured. Set ENVIA_API_KEY."] };
-  }
-
-  const rates: LogisticsRate[] = [];
-  const warnings: string[] = [];
-  const url = apiUrl(process.env.ENVIA_API_BASE_URL ?? "https://api.envia.com", "/ship/rate/");
-
-  await Promise.all(
-    enviaCarriers().map(async (carrier) => {
-      try {
-        const json = await postJson(
-          url,
-          {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          enviaShipmentPayload(request, carrier),
-        );
-        rates.push(...mapEnviaRates(json, carrier));
-      } catch (error) {
-        warnings.push(error instanceof Error ? error.message : `Envia ${carrier} rate lookup failed.`);
-      }
-    }),
-  );
-
-  return { data: rates, warnings };
-}
-
-export async function buyEnviaLabel(request: LogisticsLabelRequest): Promise<LogisticsLabelResponse> {
-  const token = process.env.ENVIA_API_KEY;
-  if (!token) {
-    throw new Error("Envia is not configured. Set ENVIA_API_KEY.");
-  }
-
-  const json = await postJson(
-    apiUrl(process.env.ENVIA_API_BASE_URL ?? "https://api.envia.com", "/ship/generate/"),
-    {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    {
-      ...enviaShipmentPayload(
-        request,
-        request.selectedRate.carrier,
-        request.selectedRate.service,
-      ),
-      settings: {
-        currency: request.selectedRate.currency,
-        printFormat: "PDF",
-        comments: request.orderReference ?? "",
-      },
-    },
-  );
-
-  const object = asObject(json);
-  const dataObject = Array.isArray(object.data) ? asObject(object.data[0]) : asObject(object.data);
-  const shipment = Object.keys(dataObject).length ? dataObject : object;
-  const trackingNumber =
-    stringValue(shipment.trackingNumber) ??
-    stringValue(shipment.tracking_number) ??
-    stringValue(shipment.tracking) ??
-    stringValue(shipment.waybill) ??
-    "";
-
-  if (!trackingNumber) {
-    throw new Error("Envia purchased a label but did not return a tracking number.");
-  }
-
-  return {
-    provider: "envia",
-    carrier: request.selectedRate.carrier,
-    service: request.selectedRate.serviceName,
-    trackingNumber,
-    trackingUrl:
-      stringValue(shipment.trackingUrl) ??
-      stringValue(shipment.tracking_url) ??
-      stringValue(shipment.trackUrl),
-    labelUrl:
-      stringValue(shipment.labelUrl) ??
-      stringValue(shipment.label_url) ??
-      stringValue(shipment.label) ??
-      stringValue(shipment.downloadUrl),
-    commercialInvoiceUrl:
-      stringValue(shipment.commercialInvoiceUrl) ??
-      stringValue(shipment.commercial_invoice_url) ??
-      stringValue(shipment.invoiceUrl),
-    externalShipmentId:
-      stringValue(shipment.id) ??
-      stringValue(shipment.shipmentId) ??
-      stringValue(shipment.shipment_id),
   };
 }
 
@@ -801,15 +561,11 @@ export async function getLogisticsRates(request: LogisticsRateRequest): Promise<
   const warnings = [...normalized.warnings];
   const providers: LogisticsProvider[] =
     normalized.request.provider === "auto"
-      ? ["shippo", "envia"]
+      ? ["shippo"]
       : [normalized.request.provider];
 
   const providerResults = await Promise.all(
-    providers.map((provider) =>
-      provider === "shippo"
-        ? getShippoRates(normalized.request)
-        : getEnviaRates(normalized.request),
-    ),
+    providers.map(() => getShippoRates(normalized.request)),
   );
   const rates = providerResults.flatMap((result) => result.data ?? []);
   warnings.push(...providerResults.flatMap((result) => result.warnings));
@@ -844,11 +600,5 @@ export async function buyLogisticsLabel(
   request: LogisticsLabelRequest,
 ): Promise<LogisticsLabelResponse> {
   const normalized = normalizeLogisticsRequest(request);
-  const provider = request.selectedRate.provider;
-
-  if (provider === "shippo") {
-    return buyShippoLabel({ ...request, ...normalized.request });
-  }
-
-  return buyEnviaLabel({ ...request, ...normalized.request });
+  return buyShippoLabel({ ...request, ...normalized.request });
 }

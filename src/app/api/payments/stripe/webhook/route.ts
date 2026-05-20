@@ -5,6 +5,8 @@ import {
   stripeWebhookConfigured,
   verifyStripeWebhookSignature,
 } from "@/lib/payments/stripe";
+import { cancelOrderPayouts, markOrderPayoutsAwaitingDelivery } from "@/lib/payments/payouts";
+import { notifyOrderPaid } from "@/lib/email/notifications";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +16,20 @@ function orderIdFromEventObject(object: {
   metadata?: Record<string, string | undefined> | null;
 }): string | undefined {
   return object.metadata?.order_id ?? object.client_reference_id ?? undefined;
+}
+
+async function notifyOrderPaidSafely(
+  supabase: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  orderId: string,
+) {
+  try {
+    await notifyOrderPaid(supabase, orderId);
+  } catch (error) {
+    console.error("[soundsource-email] order paid notification failed", {
+      orderId,
+      error: error instanceof Error ? error.message : error,
+    });
+  }
 }
 
 export async function POST(request: Request) {
@@ -101,12 +117,16 @@ export async function POST(request: Request) {
         { status: 500 },
       );
     }
+
+    await notifyOrderPaidSafely(supabase, orderId);
+    await markOrderPayoutsAwaitingDelivery(supabase, orderId, object.id ?? event.id);
   }
 
   if (event.type === "checkout.session.expired" && orderId) {
     await supabase.rpc("cancel_order_and_release_inventory", {
       p_order_id: orderId,
     });
+    await cancelOrderPayouts(supabase, orderId);
   }
 
   return NextResponse.json({ received: true });

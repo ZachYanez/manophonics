@@ -2,9 +2,11 @@ export type SizeTier = "small" | "medium" | "large";
 
 export type UserRole = "buyer" | "vendor";
 
-export type ShippingLabelProvider = "shippo" | "envia" | "manual";
+export type ShippingLabelProvider = "shippo" | "manual";
 
 export type DutyPaymentTerm = "dap" | "ddp";
+
+export type ListingStatus = "draft" | "published" | "archived";
 
 export interface ListingShippingProfile {
   weightLb: number;
@@ -75,6 +77,7 @@ export interface Listing {
   image: string;
   inStock: number;
   description: string;
+  status?: ListingStatus;
   shippingProfile?: ListingShippingProfile;
 }
 
@@ -178,5 +181,6 @@ export interface VendorListingInput {
   description: string;
   inStock: number;
   image?: string;
+  status?: ListingStatus;
   shippingProfile: ListingShippingProfile;
 }

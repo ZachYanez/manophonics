@@ -7,6 +7,7 @@ import {
   SizeTier,
   Vendor,
   VendorShipFromAddress,
+  ListingStatus,
 } from "@/types/marketplace";
 
 export type ProfileRow = {
@@ -38,6 +39,7 @@ export type VendorListingRow = {
   description: string;
   image: string;
   in_stock: number;
+  listing_status: "draft" | "published" | "archived" | null;
   package_weight_lb: number | null;
   package_length_in: number | null;
   package_width_in: number | null;
@@ -152,7 +154,7 @@ function normalizeDutyPaymentTerm(value: string | null | undefined): DutyPayment
 }
 
 function normalizeShippingProvider(value: string | null | undefined): ShippingLabelProvider {
-  if (value === "shippo" || value === "envia" || value === "manual") {
+  if (value === "shippo" || value === "manual") {
     return value;
   }
 
@@ -173,6 +175,7 @@ export function vendorListingRowToListing(row: VendorListingRow): Listing {
     image: row.image,
     inStock: row.in_stock,
     description: row.description,
+    status: normalizeListingStatus(row.listing_status),
     shippingProfile: {
       weightLb: Number(row.package_weight_lb ?? 0),
       lengthIn: Number(row.package_length_in ?? 0),
@@ -196,6 +199,14 @@ export function vendorListingRowToListing(row: VendorListingRow): Listing {
       preferredShippingProvider: normalizeShippingProvider(row.preferred_shipping_provider),
     },
   };
+}
+
+export function normalizeListingStatus(value: string | null | undefined): ListingStatus {
+  if (value === "published" || value === "archived") {
+    return value;
+  }
+
+  return "draft";
 }
 
 export function buildCommunityVendors(rows: VendorListingRow[]): Vendor[] {

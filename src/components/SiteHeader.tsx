@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import clsx from "clsx";
 
 import { useMarketplace } from "@/lib/marketplace-store";
+import { useTheme } from "@/lib/theme";
 
 const navItems = [
   { href: "/", label: "Marketplace" },
@@ -16,6 +17,7 @@ const navItems = [
 export function SiteHeader() {
   const pathname = usePathname();
   const { cart, account } = useMarketplace();
+  const { theme, toggleTheme } = useTheme();
 
   const cartQuantity = cart.reduce((sum, line) => sum + line.quantity, 0);
 
@@ -23,7 +25,7 @@ export function SiteHeader() {
     <header className="site-header">
       <Link href="/" className="brand-link">
         <span className="brand-title">soundsource</span>
-        <span className="brand-subtitle">north america handmade percussion market</span>
+        <span className="brand-subtitle">handmade & boutique electronic instruments</span>
       </Link>
 
       <nav className="main-nav" aria-label="Main navigation">
@@ -39,8 +41,19 @@ export function SiteHeader() {
         ))}
       </nav>
 
-      <div className="account-chip" title={account ? `Signed in as ${account.name}` : "No account yet"}>
-        {account ? account.name : "Guest"}
+      <div className="header-right">
+        <button
+          className="theme-toggle"
+          onClick={toggleTheme}
+          title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+        >
+          <span className="theme-toggle-icon">{theme === "dark" ? "☀" : "◗"}</span>
+          {theme === "dark" ? "Light" : "Dark"}
+        </button>
+        <div className="account-chip" title={account ? `Signed in as ${account.name}` : "No account yet"}>
+          {account ? account.name : "Guest"}
+        </div>
       </div>
     </header>
   );

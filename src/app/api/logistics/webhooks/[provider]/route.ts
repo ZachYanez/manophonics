@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 
+import { notifyTrackingUpdate } from "@/lib/email/notifications";
+import { maybeReleasePayoutForShipment } from "@/lib/payments/payouts";
 import { getSupabaseAdminClient } from "@/lib/supabase/server";
 
-type WebhookProvider = "shippo" | "envia";
+type WebhookProvider = "shippo";
 
 type TrackingUpdate = {
   eventId?: string;
@@ -24,10 +26,6 @@ function asObject(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
 function stringValue(value: unknown): string | undefined {
   if (typeof value === "string" && value.trim()) {
     return value.trim();
@@ -40,12 +38,12 @@ function stringValue(value: unknown): string | undefined {
   return undefined;
 }
 
-function webhookSecret(provider: WebhookProvider): string | undefined {
-  return provider === "shippo" ? process.env.SHIPPO_WEBHOOK_SECRET : process.env.ENVIA_WEBHOOK_SECRET;
+function webhookSecret(): string | undefined {
+  return process.env.SHIPPO_WEBHOOK_SECRET;
 }
 
-function isAuthorized(request: Request, provider: WebhookProvider): boolean {
-  const secret = webhookSecret(provider);
+function isAuthorized(request: Request): boolean {
+  const secret = webhookSecret();
   if (!secret) {
     return false;
   }
@@ -101,58 +99,9 @@ function shippoUpdate(payload: unknown): TrackingUpdate | null {
   };
 }
 
-function enviaUpdates(payload: unknown): TrackingUpdate[] {
-  const object = asObject(payload);
-  const data = object.data ?? payload;
-  const entries = asArray(data).length ? asArray(data) : [data];
-
-  return entries
-    .map((entry): TrackingUpdate | null => {
-      const item = asObject(entry);
-      const latestEvent = asObject(asArray(item.events).at(0));
-      const status = stringValue(item.status) ?? stringValue(latestEvent.status);
-
-      if (!status) {
-        return null;
-      }
-
-      return {
-        eventId:
-          stringValue(item.id) ??
-          stringValue(item.shipmentId) ??
-          stringValue(item.trackingNumber),
-        trackingNumber:
-          stringValue(item.trackingNumber) ??
-          stringValue(item.tracking_number) ??
-          stringValue(object.trackingNumber),
-        externalShipmentId:
-          stringValue(item.shipmentId) ??
-          stringValue(item.shipment_id) ??
-          stringValue(item.id),
-        carrier: stringValue(item.carrier),
-        status,
-        statusDetail:
-          stringValue(latestEvent.description) ??
-          stringValue(item.statusDescription) ??
-          stringValue(item.message),
-        location: stringValue(latestEvent.location) ?? stringValue(item.location),
-        occurredAt:
-          stringValue(latestEvent.timestamp) ??
-          stringValue(item.updatedAt) ??
-          stringValue(item.date),
-        payload: entry,
-      };
-    })
-    .filter((update): update is TrackingUpdate => Boolean(update));
-}
-
-function trackingUpdates(provider: WebhookProvider, payload: unknown): TrackingUpdate[] {
-  if (provider === "shippo") {
-    const update = shippoUpdate(payload);
-    return update ? [update] : [];
-  }
-
-  return enviaUpdates(payload);
+function trackingUpdates(payload: unknown): TrackingUpdate[] {
+  const update = shippoUpdate(payload);
+  return update ? [update] : [];
 }
 
 async function findShipmentId(
@@ -181,20 +130,35 @@ async function findShipmentId(
   return typeof data?.id === "string" ? data.id : null;
 }
 
+async function notifyTrackingUpdateSafely(
+  supabase: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  input: Parameters<typeof notifyTrackingUpdate>[1],
+) {
+  try {
+    await notifyTrackingUpdate(supabase, input);
+  } catch (error) {
+    console.error("[soundsource-email] tracking notification failed", {
+      shipmentId: input.shipmentId,
+      status: input.status,
+      error: error instanceof Error ? error.message : error,
+    });
+  }
+}
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ provider: string }> },
 ) {
   const { provider: providerParam } = await context.params;
-  if (providerParam !== "shippo" && providerParam !== "envia") {
+  if (providerParam !== "shippo") {
     return NextResponse.json({ ok: false, message: "Unsupported logistics webhook provider." }, { status: 404 });
   }
 
   const provider = providerParam as WebhookProvider;
-  if (!isAuthorized(request, provider)) {
+  if (!isAuthorized(request)) {
     return NextResponse.json(
       { ok: false, message: `${provider.toUpperCase()} webhook secret is not configured or did not match.` },
-      { status: webhookSecret(provider) ? 401 : 503 },
+      { status: webhookSecret() ? 401 : 503 },
     );
   }
 
@@ -213,7 +177,7 @@ export async function POST(
     );
   }
 
-  const updates = trackingUpdates(provider, payload);
+  const updates = trackingUpdates(payload);
   if (updates.length === 0) {
     return NextResponse.json({ ok: true, processed: 0 });
   }
@@ -247,6 +211,14 @@ export async function POST(
           external_status: update.status,
         })
         .eq("id", shipmentId);
+
+      await notifyTrackingUpdateSafely(supabase, {
+        eventKey: `tracking:${shipmentId}:${update.status}:${update.occurredAt ?? update.eventId ?? update.trackingNumber ?? "event"}`,
+        shipmentId,
+        status: update.status,
+        statusDetail: update.statusDetail,
+      });
+      await maybeReleasePayoutForShipment(supabase, shipmentId);
     }
 
     processed += 1;

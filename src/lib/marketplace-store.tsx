@@ -11,10 +11,11 @@ import {
 } from "react";
 
 import {
+  instrumentCatalog,
   marketplaceListings,
   marketplaceVendors,
-  percussionInstrumentCatalog,
 } from "@/lib/marketplace-data";
+import { validateCarrierShippingProfile } from "@/lib/shipping";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   buildCommunityVendors,
@@ -80,7 +81,10 @@ type MarketplaceContextValue = {
   logoutAccount: () => Promise<void>;
   saveAccount: (profile: AccountProfile) => Promise<ActionResult>;
   addVendorListing: (input: VendorListingInput) => Promise<Listing | null>;
-  checkoutCart: (selectedRates?: LogisticsRateSelection[]) => Promise<ActionResult>;
+  checkoutCart: (
+    selectedRates?: LogisticsRateSelection[],
+    policyAccepted?: boolean,
+  ) => Promise<ActionResult>;
   getListingById: (listingId: string) => Listing | undefined;
   getVendorById: (vendorId: string) => Vendor | undefined;
   loadVendorShipments: () => Promise<void>;
@@ -168,7 +172,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
   }, [communityVendors]);
 
   const allInstrumentTypes = useMemo(() => {
-    const set = new Set<string>(percussionInstrumentCatalog);
+    const set = new Set<string>(instrumentCatalog);
     for (const listing of allListings) {
       set.add(listing.instrumentType);
     }
@@ -185,6 +189,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     const { data, error } = await supabase
       .from("vendor_listings")
       .select("*")
+      .eq("listing_status", "published")
       .order("created_at", { ascending: false });
 
     if (error || !data) {
@@ -584,6 +589,10 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         return null;
       }
 
+      if (validateCarrierShippingProfile(input.shippingProfile).length > 0) {
+        return null;
+      }
+
       const payload = {
         user_id: session.user.id,
         vendor_display_name: account.name,
@@ -619,6 +628,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         oversized: input.shippingProfile.oversized,
         duty_payment_term: input.shippingProfile.dutyPaymentTerm,
         preferred_shipping_provider: input.shippingProfile.preferredShippingProvider,
+        listing_status: input.status ?? "published",
       };
 
       const { data, error } = await supabase
@@ -681,7 +691,10 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     [allVendors],
   );
 
-  const checkoutCart = useCallback(async (selectedRates: LogisticsRateSelection[] = []): Promise<ActionResult> => {
+  const checkoutCart = useCallback(async (
+    selectedRates: LogisticsRateSelection[] = [],
+    policyAccepted = false,
+  ): Promise<ActionResult> => {
     if (!supabase) {
       return {
         ok: false,
@@ -706,6 +719,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({
         lines: cart,
         selectedRates,
+        policyAccepted,
       }),
     });
     const payload = (await response.json()) as ActionResult;

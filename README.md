@@ -37,10 +37,28 @@ Create a local environment file from `.env.example` and provide the required Sup
 cp .env.example .env.local
 ```
 
-Expected local variables include:
+Expected local variables for browsing, account, and persisted marketplace data include:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+Checkout, payment webhooks, live Shippo rates, labels, and tracking also require:
+
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `NEXT_PUBLIC_SITE_URL`
+- `STRIPE_SECRET_KEY`
+- `STRIPE_WEBHOOK_SECRET`
+- `SHIPPO_API_TOKEN`
+- `SHIPPO_WEBHOOK_SECRET`
+- `SOUNDSOURCE_EMAIL_PROVIDER`
+- `SOUNDSOURCE_EMAIL_FROM`
+
+Deferred provider options include `ZONOS_CREDENTIAL_TOKEN`.
+Keep this empty unless intentionally enabling DDP landed-cost estimates.
+
+Email delivery defaults to `SOUNDSOURCE_EMAIL_PROVIDER="sandbox"`, which records email events
+without sending. Set `SOUNDSOURCE_EMAIL_PROVIDER="resend"` and `RESEND_API_KEY` only when
+branded transactional emails are ready to go live.
 
 If you are standing up the full data layer locally, apply the schema in `supabase/schema.sql` first.
 

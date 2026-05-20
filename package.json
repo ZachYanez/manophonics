@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "launch:smoke": "node scripts/launch-smoke.mjs",
+    "email:smoke": "node scripts/email-smoke.mjs",
+    "sandbox:seed": "node scripts/setup-sandbox.mjs .env.sandbox.local"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.10",

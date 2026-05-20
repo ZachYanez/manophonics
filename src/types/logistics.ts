@@ -1,6 +1,6 @@
 import { DutyPaymentTerm, ShippingLabelProvider } from "@/types/marketplace";
 
-export type LogisticsProvider = Extract<ShippingLabelProvider, "shippo" | "envia">;
+export type LogisticsProvider = Extract<ShippingLabelProvider, "shippo">;
 
 export type LogisticsProviderPreference = LogisticsProvider | "auto";
 

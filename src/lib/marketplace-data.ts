@@ -6,33 +6,122 @@ import {
   Vendor,
 } from "@/types/marketplace";
 
-export const percussionInstrumentCatalog = [
-  "Djembe",
-  "Conga",
-  "Bongo",
-  "Cajon",
-  "Snare Drum",
-  "Bass Drum",
-  "Timpani",
-  "Taiko",
-  "Tabla",
-  "Darbuka",
-  "Frame Drum",
-  "Handpan",
-  "Steelpan",
-  "Marimba",
-  "Vibraphone",
-  "Xylophone",
-  "Glockenspiel",
-  "Cowbell",
-  "Tambourine",
-  "Shaker",
-  "Guiro",
-  "Claves",
-  "Triangle",
-  "Bodhran",
-  "Udu",
-];
+const demoCatalogEnabled = process.env.NEXT_PUBLIC_ENABLE_DEMO_CATALOG === "true";
+
+export const instrumentCatalogByCategory: Record<string, string[]> = {
+  Percussion: [
+    "Djembe",
+    "Conga",
+    "Bongo",
+    "Cajon",
+    "Snare Drum",
+    "Bass Drum",
+    "Timpani",
+    "Taiko",
+    "Tabla",
+    "Darbuka",
+    "Frame Drum",
+    "Handpan",
+    "Hang Drum",
+    "Steelpan",
+    "Marimba",
+    "Vibraphone",
+    "Xylophone",
+    "Glockenspiel",
+    "Cowbell",
+    "Tambourine",
+    "Shaker",
+    "Guiro",
+    "Claves",
+    "Triangle",
+    "Bodhran",
+    "Udu",
+    "Kalimba",
+    "Tongue Drum",
+    "Mbira",
+    "Singing Bowl",
+  ],
+  "Guitars & Stringed": [
+    "Acoustic Guitar",
+    "Electric Guitar",
+    "Classical Guitar",
+    "Archtop Guitar",
+    "Resonator Guitar",
+    "Baritone Guitar",
+    "12-String Guitar",
+    "Lap Steel Guitar",
+    "Slide Guitar",
+    "Bass Guitar",
+    "Electric Bass",
+    "Fretless Bass",
+    "Upright Bass",
+    "Ukulele",
+    "Mandolin",
+    "Banjo",
+    "Violin",
+    "Viola",
+    "Cello",
+    "Harp",
+    "Sitar",
+    "Oud",
+    "Lute",
+    "Dulcimer",
+  ],
+  "Synthesizers & Electronics": [
+    "Analog Synthesizer",
+    "Digital Synthesizer",
+    "Modular Synthesizer",
+    "Semi-Modular Synth",
+    "Eurorack Module",
+    "Theremin",
+    "Drum Machine",
+    "Groovebox",
+    "Sampler",
+    "MIDI Controller",
+    "Vocoder",
+    "Effects Pedal",
+    "Looper",
+    "Noise Box",
+    "Wave Table Synth",
+    "Feedback Instrument",
+  ],
+  "Wind & Brass": [
+    "Flute",
+    "Clarinet",
+    "Saxophone",
+    "Trumpet",
+    "Trombone",
+    "French Horn",
+    "Recorder",
+    "Penny Whistle",
+    "Didgeridoo",
+    "Ocarina",
+    "Harmonica",
+    "Accordion",
+    "Melodica",
+    "Bagpipe",
+  ],
+  "Experimental & Unorthodox": [
+    "Prepared Guitar",
+    "Circuit-Bent Instrument",
+    "Handbuilt Oscillator",
+    "Found-Object Instrument",
+    "Acoustic Sculpture",
+    "Musical Saw",
+    "Glass Harmonica",
+    "Waterphone",
+    "Hurdy-Gurdy",
+    "Chapman Stick",
+    "Nail Violin",
+    "Fotoplayer",
+    "Custom One-Off",
+  ],
+};
+
+export const instrumentCatalog: string[] = Object.values(instrumentCatalogByCategory).flat();
+
+/** @deprecated use instrumentCatalog */
+export const percussionInstrumentCatalog = instrumentCatalogByCategory["Percussion"];
 
 export const marketplaceCountries: MarketplaceCountry[] = [
   {
@@ -114,7 +203,7 @@ export const marketplaceCountries: MarketplaceCountry[] = [
   },
 ];
 
-export const marketplaceVendors: Vendor[] = [
+const demoMarketplaceVendors: Vendor[] = [
   {
     id: "vendor-brooklyn-rhythm-lab",
     slug: "brooklyn-rhythm-lab",
@@ -311,7 +400,9 @@ export const marketplaceVendors: Vendor[] = [
   },
 ];
 
-export const marketplaceListings: Listing[] = [
+export const marketplaceVendors: Vendor[] = demoCatalogEnabled ? demoMarketplaceVendors : [];
+
+const demoMarketplaceListings: Listing[] = [
   {
     id: "listing-nyc-carbon-snare",
     vendorId: "vendor-brooklyn-rhythm-lab",
@@ -709,7 +800,9 @@ export const marketplaceListings: Listing[] = [
   },
 ];
 
-export const vendorSaleHistory: SaleRecord[] = [
+export const marketplaceListings: Listing[] = demoCatalogEnabled ? demoMarketplaceListings : [];
+
+const demoVendorSaleHistory: SaleRecord[] = [
   {
     id: "sale-1",
     vendorId: "vendor-brooklyn-rhythm-lab",
@@ -776,7 +869,9 @@ export const vendorSaleHistory: SaleRecord[] = [
   },
 ];
 
-export const initialShippingOrders: ShippingOrder[] = [
+export const vendorSaleHistory: SaleRecord[] = demoCatalogEnabled ? demoVendorSaleHistory : [];
+
+const demoInitialShippingOrders: ShippingOrder[] = [
   {
     id: "ship-1",
     vendorId: "vendor-rio-batuque-house",
@@ -810,6 +905,10 @@ export const initialShippingOrders: ShippingOrder[] = [
     updatedAt: "2026-02-28",
   },
 ];
+
+export const initialShippingOrders: ShippingOrder[] = demoCatalogEnabled
+  ? demoInitialShippingOrders
+  : [];
 
 const countryBySlug = new Map(marketplaceCountries.map((country) => [country.slug, country]));
 const countryByMapName = new Map(

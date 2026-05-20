@@ -34,9 +34,9 @@ export async function POST(request: Request) {
   }
 
   const provider = payload.provider;
-  if (provider !== "shippo" && provider !== "envia" && provider !== "auto") {
+  if (provider !== "shippo" && provider !== "auto") {
     return NextResponse.json(
-      { rates: [], warnings: ["Choose Shippo, Envia, or automatic rate lookup."] },
+      { rates: [], warnings: ["Choose Shippo or automatic rate lookup."] },
       { status: 400 },
     );
   }

@@ -12,6 +12,12 @@ create table if not exists public.profiles (
   region text not null default '',
   postal_code text not null,
   vendor_slug text,
+  stripe_connect_account_id text,
+  stripe_connect_charges_enabled boolean not null default false,
+  stripe_connect_payouts_enabled boolean not null default false,
+  seller_fee_bps integer not null default 750 check (seller_fee_bps >= 0 and seller_fee_bps <= 5000),
+  seller_incentive_fee_bps integer not null default 500 check (seller_incentive_fee_bps >= 0 and seller_incentive_fee_bps <= 5000),
+  seller_incentive_ends_at timestamptz,
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now())
 );
@@ -31,6 +37,7 @@ create table if not exists public.vendor_listings (
   description text not null,
   image text not null,
   in_stock integer not null check (in_stock > 0),
+  listing_status text not null default 'draft' check (listing_status in ('draft', 'published', 'archived')),
   package_weight_lb numeric(8, 2) not null default 1 check (package_weight_lb > 0),
   package_length_in numeric(8, 2) not null default 1 check (package_length_in > 0),
   package_width_in numeric(8, 2) not null default 1 check (package_width_in > 0),
@@ -47,7 +54,7 @@ create table if not exists public.vendor_listings (
   insurance_value_usd integer check (insurance_value_usd is null or insurance_value_usd >= 0),
   oversized boolean not null default false,
   duty_payment_term text not null default 'dap' check (duty_payment_term in ('dap', 'ddp')),
-  preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'envia', 'manual')),
+  preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'manual')),
   created_at timestamptz not null default timezone('utc', now()),
   updated_at timestamptz not null default timezone('utc', now())
 );
@@ -128,7 +135,7 @@ create table if not exists public.shipments (
   insurance_value_usd integer check (insurance_value_usd is null or insurance_value_usd >= 0),
   oversized boolean not null default false,
   duty_payment_term text not null default 'dap' check (duty_payment_term in ('dap', 'ddp')),
-  preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'envia', 'manual')),
+  preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'manual')),
   quantity integer not null check (quantity > 0),
   status text not null default 'pending' check (status in ('pending', 'shipped')),
   carrier text,
@@ -202,9 +209,58 @@ create table if not exists public.tracking_events (
   created_at timestamptz not null default timezone('utc', now())
 );
 
+create table if not exists public.email_events (
+  id uuid primary key default gen_random_uuid(),
+  event_key text not null unique,
+  event_type text not null,
+  recipient_email text not null,
+  recipient_role text not null check (recipient_role in ('buyer', 'vendor', 'admin')),
+  subject text not null,
+  preview text not null default '',
+  html text not null default '',
+  text text not null default '',
+  provider text not null default 'sandbox',
+  provider_message_id text,
+  status text not null default 'queued' check (status in ('queued', 'sent', 'sandboxed', 'skipped', 'failed')),
+  error_message text not null default '',
+  payload jsonb not null default '{}'::jsonb,
+  sent_at timestamptz,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now())
+);
+
+create table if not exists public.order_vendor_payouts (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders(id) on delete cascade,
+  vendor_slug text not null,
+  payout_provider text not null default 'stripe_connect' check (payout_provider in ('stripe_connect', 'manual')),
+  payout_destination text,
+  subtotal_cents integer not null default 0 check (subtotal_cents >= 0),
+  seller_fee_bps integer not null default 750 check (seller_fee_bps >= 0 and seller_fee_bps <= 5000),
+  seller_fee_cents integer not null default 0 check (seller_fee_cents >= 0),
+  seller_net_cents integer not null default 0 check (seller_net_cents >= 0),
+  shipping_label_cost_cents integer not null default 0 check (shipping_label_cost_cents >= 0),
+  payout_status text not null default 'pending_payment' check (
+    payout_status in ('pending_payment', 'awaiting_delivery', 'paid', 'failed', 'cancelled', 'manual_review')
+  ),
+  payout_reference text,
+  error_message text not null default '',
+  metadata jsonb not null default '{}'::jsonb,
+  paid_at timestamptz,
+  created_at timestamptz not null default timezone('utc', now()),
+  updated_at timestamptz not null default timezone('utc', now()),
+  unique (order_id, vendor_slug)
+);
+
 alter table public.profiles add column if not exists phone text not null default '';
 alter table public.profiles add column if not exists address_line2 text not null default '';
 alter table public.profiles add column if not exists region text not null default '';
+alter table public.profiles add column if not exists stripe_connect_account_id text;
+alter table public.profiles add column if not exists stripe_connect_charges_enabled boolean not null default false;
+alter table public.profiles add column if not exists stripe_connect_payouts_enabled boolean not null default false;
+alter table public.profiles add column if not exists seller_fee_bps integer not null default 750 check (seller_fee_bps >= 0 and seller_fee_bps <= 5000);
+alter table public.profiles add column if not exists seller_incentive_fee_bps integer not null default 500 check (seller_incentive_fee_bps >= 0 and seller_incentive_fee_bps <= 5000);
+alter table public.profiles add column if not exists seller_incentive_ends_at timestamptz;
 
 alter table public.vendor_listings add column if not exists package_weight_lb numeric(8, 2) not null default 1 check (package_weight_lb > 0);
 alter table public.vendor_listings add column if not exists package_length_in numeric(8, 2) not null default 1 check (package_length_in > 0);
@@ -222,7 +278,8 @@ alter table public.vendor_listings add column if not exists insurance_requested 
 alter table public.vendor_listings add column if not exists insurance_value_usd integer check (insurance_value_usd is null or insurance_value_usd >= 0);
 alter table public.vendor_listings add column if not exists oversized boolean not null default false;
 alter table public.vendor_listings add column if not exists duty_payment_term text not null default 'dap' check (duty_payment_term in ('dap', 'ddp'));
-alter table public.vendor_listings add column if not exists preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'envia', 'manual'));
+alter table public.vendor_listings add column if not exists preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'manual'));
+alter table public.vendor_listings add column if not exists listing_status text not null default 'draft' check (listing_status in ('draft', 'published', 'archived'));
 
 alter table public.shipments add column if not exists buyer_email text not null default '';
 alter table public.shipments add column if not exists destination_street_address text not null default '';
@@ -247,7 +304,7 @@ alter table public.shipments add column if not exists insurance_requested boolea
 alter table public.shipments add column if not exists insurance_value_usd integer check (insurance_value_usd is null or insurance_value_usd >= 0);
 alter table public.shipments add column if not exists oversized boolean not null default false;
 alter table public.shipments add column if not exists duty_payment_term text not null default 'dap' check (duty_payment_term in ('dap', 'ddp'));
-alter table public.shipments add column if not exists preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'envia', 'manual'));
+alter table public.shipments add column if not exists preferred_shipping_provider text not null default 'shippo' check (preferred_shipping_provider in ('shippo', 'manual'));
 alter table public.orders add column if not exists import_cost_usd integer not null default 0 check (import_cost_usd >= 0);
 alter table public.orders add column if not exists payment_provider text not null default 'stripe';
 alter table public.orders add column if not exists payment_status text not null default 'unpaid' check (payment_status in ('unpaid', 'checkout_started', 'paid', 'failed', 'cancelled'));
@@ -277,6 +334,7 @@ alter table public.shipments add column if not exists external_status text;
 
 create index if not exists vendor_listings_country_idx on public.vendor_listings (country_slug);
 create index if not exists vendor_listings_vendor_slug_idx on public.vendor_listings (vendor_slug);
+create index if not exists vendor_listings_status_idx on public.vendor_listings (listing_status);
 create unique index if not exists profiles_vendor_slug_unique_idx
   on public.profiles (vendor_slug)
   where vendor_slug is not null;
@@ -290,11 +348,16 @@ create index if not exists shipments_order_idx on public.shipments (order_id);
 create index if not exists vendor_listings_user_idx on public.vendor_listings (user_id);
 create index if not exists vendor_ship_from_addresses_user_idx on public.vendor_ship_from_addresses (user_id);
 create index if not exists payment_events_order_idx on public.payment_events (order_id);
+create index if not exists order_vendor_payouts_order_idx on public.order_vendor_payouts (order_id);
+create index if not exists order_vendor_payouts_vendor_slug_idx on public.order_vendor_payouts (vendor_slug);
+create index if not exists order_vendor_payouts_status_idx on public.order_vendor_payouts (payout_status);
 create unique index if not exists vendor_ship_from_default_unique_idx
   on public.vendor_ship_from_addresses (vendor_slug)
   where is_default;
 create index if not exists tracking_events_shipment_idx on public.tracking_events (shipment_id);
 create index if not exists tracking_events_tracking_number_idx on public.tracking_events (tracking_number);
+create index if not exists email_events_event_type_idx on public.email_events (event_type);
+create index if not exists email_events_status_idx on public.email_events (status);
 
 create or replace function public.set_updated_at()
 returns trigger
@@ -343,6 +406,18 @@ before update on public.vendor_ship_from_addresses
 for each row
 execute procedure public.set_updated_at();
 
+drop trigger if exists trg_email_events_updated_at on public.email_events;
+create trigger trg_email_events_updated_at
+before update on public.email_events
+for each row
+execute procedure public.set_updated_at();
+
+drop trigger if exists trg_order_vendor_payouts_updated_at on public.order_vendor_payouts;
+create trigger trg_order_vendor_payouts_updated_at
+before update on public.order_vendor_payouts
+for each row
+execute procedure public.set_updated_at();
+
 alter table public.profiles enable row level security;
 alter table public.vendor_listings enable row level security;
 alter table public.orders enable row level security;
@@ -352,6 +427,102 @@ alter table public.inventory_reservations enable row level security;
 alter table public.vendor_ship_from_addresses enable row level security;
 alter table public.payment_events enable row level security;
 alter table public.tracking_events enable row level security;
+alter table public.email_events enable row level security;
+alter table public.order_vendor_payouts enable row level security;
+
+create or replace function public.current_user_is_order_buyer(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.orders
+    where orders.id = p_order_id
+      and orders.buyer_id = auth.uid()
+  );
+$$;
+
+create or replace function public.current_user_is_order_vendor(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.shipments
+    join public.profiles on profiles.vendor_slug = shipments.vendor_slug
+    where shipments.order_id = p_order_id
+      and profiles.user_id = auth.uid()
+      and profiles.role = 'vendor'
+  );
+$$;
+
+create or replace function public.current_user_is_vendor_slug(p_vendor_slug text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles
+    where profiles.user_id = auth.uid()
+      and profiles.role = 'vendor'
+      and profiles.vendor_slug = p_vendor_slug
+  );
+$$;
+
+create or replace function public.current_user_can_update_shipment(
+  p_order_id uuid,
+  p_vendor_slug text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.current_user_is_vendor_slug(p_vendor_slug)
+    and exists (
+      select 1
+      from public.orders
+      where orders.id = p_order_id
+        and orders.status = 'paid'
+    );
+$$;
+
+create or replace function public.current_user_can_modify_pending_order(p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.orders
+    where orders.id = p_order_id
+      and orders.buyer_id = auth.uid()
+      and orders.status = 'pending'
+  );
+$$;
+
+revoke all on function public.current_user_is_order_buyer(uuid) from public;
+revoke all on function public.current_user_is_order_vendor(uuid) from public;
+revoke all on function public.current_user_is_vendor_slug(text) from public;
+revoke all on function public.current_user_can_update_shipment(uuid, text) from public;
+revoke all on function public.current_user_can_modify_pending_order(uuid) from public;
+grant execute on function public.current_user_is_order_buyer(uuid) to authenticated;
+grant execute on function public.current_user_is_order_vendor(uuid) to authenticated;
+grant execute on function public.current_user_is_vendor_slug(text) to authenticated;
+grant execute on function public.current_user_can_update_shipment(uuid, text) to authenticated;
+grant execute on function public.current_user_can_modify_pending_order(uuid) to authenticated;
 
 drop policy if exists profiles_select_own on public.profiles;
 create policy profiles_select_own on public.profiles
@@ -372,7 +543,7 @@ with check (auth.uid() = user_id);
 drop policy if exists vendor_listings_read_all on public.vendor_listings;
 create policy vendor_listings_read_all on public.vendor_listings
 for select
-using (true);
+using (listing_status = 'published' or auth.uid() = user_id);
 
 drop policy if exists vendor_listings_insert_own on public.vendor_listings;
 create policy vendor_listings_insert_own on public.vendor_listings
@@ -393,16 +564,7 @@ using (auth.uid() = buyer_id);
 drop policy if exists orders_vendor_select on public.orders;
 create policy orders_vendor_select on public.orders
 for select
-using (
-  exists (
-    select 1
-    from public.shipments
-    join public.profiles on profiles.vendor_slug = shipments.vendor_slug
-    where shipments.order_id = orders.id
-      and profiles.user_id = auth.uid()
-      and profiles.role = 'vendor'
-  )
-);
+using (public.current_user_is_order_vendor(orders.id));
 
 drop policy if exists orders_insert_own on public.orders;
 create policy orders_insert_own on public.orders
@@ -417,135 +579,48 @@ using (auth.uid() = buyer_id and status = 'pending');
 drop policy if exists order_items_select_order_owner on public.order_items;
 create policy order_items_select_order_owner on public.order_items
 for select
-using (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = order_items.order_id
-      and orders.buyer_id = auth.uid()
-  )
-);
+using (public.current_user_is_order_buyer(order_items.order_id));
 
 drop policy if exists order_items_insert_order_owner on public.order_items;
 create policy order_items_insert_order_owner on public.order_items
 for insert
-with check (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = order_items.order_id
-      and orders.buyer_id = auth.uid()
-  )
-);
+with check (public.current_user_is_order_buyer(order_items.order_id));
 
 drop policy if exists order_items_delete_order_owner on public.order_items;
 create policy order_items_delete_order_owner on public.order_items
 for delete
-using (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = order_items.order_id
-      and orders.buyer_id = auth.uid()
-      and orders.status = 'pending'
-  )
-);
+using (public.current_user_can_modify_pending_order(order_items.order_id));
 
 drop policy if exists shipments_insert_order_owner on public.shipments;
 create policy shipments_insert_order_owner on public.shipments
 for insert
-with check (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = shipments.order_id
-      and orders.buyer_id = auth.uid()
-  )
-);
+with check (public.current_user_is_order_buyer(shipments.order_id));
 
 drop policy if exists shipments_delete_order_owner on public.shipments;
 create policy shipments_delete_order_owner on public.shipments
 for delete
-using (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = shipments.order_id
-      and orders.buyer_id = auth.uid()
-      and orders.status = 'pending'
-  )
-);
+using (public.current_user_can_modify_pending_order(shipments.order_id));
 
 drop policy if exists shipments_vendor_select on public.shipments;
 create policy shipments_vendor_select on public.shipments
 for select
-using (
-  exists (
-    select 1
-    from public.profiles
-    where profiles.user_id = auth.uid()
-      and profiles.role = 'vendor'
-      and profiles.vendor_slug = shipments.vendor_slug
-  )
-);
+using (public.current_user_is_vendor_slug(shipments.vendor_slug));
 
 drop policy if exists shipments_buyer_select on public.shipments;
 create policy shipments_buyer_select on public.shipments
 for select
-using (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = shipments.order_id
-      and orders.buyer_id = auth.uid()
-  )
-);
+using (public.current_user_is_order_buyer(shipments.order_id));
 
 drop policy if exists shipments_vendor_update on public.shipments;
 create policy shipments_vendor_update on public.shipments
 for update
-using (
-  exists (
-    select 1
-    from public.profiles
-    where profiles.user_id = auth.uid()
-      and profiles.role = 'vendor'
-      and profiles.vendor_slug = shipments.vendor_slug
-  )
-  and exists (
-    select 1
-    from public.orders
-    where orders.id = shipments.order_id
-      and orders.status = 'paid'
-  )
-)
-with check (
-  exists (
-    select 1
-    from public.profiles
-    where profiles.user_id = auth.uid()
-      and profiles.role = 'vendor'
-      and profiles.vendor_slug = shipments.vendor_slug
-  )
-  and exists (
-    select 1
-    from public.orders
-    where orders.id = shipments.order_id
-      and orders.status = 'paid'
-  )
-);
+using (public.current_user_can_update_shipment(shipments.order_id, shipments.vendor_slug))
+with check (public.current_user_can_update_shipment(shipments.order_id, shipments.vendor_slug));
 
 drop policy if exists inventory_reservations_select_order_owner on public.inventory_reservations;
 create policy inventory_reservations_select_order_owner on public.inventory_reservations
 for select
-using (
-  exists (
-    select 1
-    from public.orders
-    where orders.id = inventory_reservations.order_id
-      and orders.buyer_id = auth.uid()
-  )
-);
+using (public.current_user_is_order_buyer(inventory_reservations.order_id));
 
 drop policy if exists vendor_ship_from_addresses_select_own on public.vendor_ship_from_addresses;
 create policy vendor_ship_from_addresses_select_own on public.vendor_ship_from_addresses
@@ -605,6 +680,35 @@ using (
 
 drop policy if exists payment_events_service_role_only on public.payment_events;
 create policy payment_events_service_role_only on public.payment_events
+for all
+to service_role
+using (true)
+with check (true);
+
+drop policy if exists email_events_service_role_only on public.email_events;
+create policy email_events_service_role_only on public.email_events
+for all
+to service_role
+using (true)
+with check (true);
+
+drop policy if exists order_vendor_payouts_buyer_select on public.order_vendor_payouts;
+create policy order_vendor_payouts_buyer_select on public.order_vendor_payouts
+for select
+using (public.current_user_is_order_buyer(order_vendor_payouts.order_id));
+
+drop policy if exists order_vendor_payouts_vendor_select on public.order_vendor_payouts;
+create policy order_vendor_payouts_vendor_select on public.order_vendor_payouts
+for select
+using (public.current_user_is_vendor_slug(order_vendor_payouts.vendor_slug));
+
+drop policy if exists order_vendor_payouts_insert_order_owner on public.order_vendor_payouts;
+create policy order_vendor_payouts_insert_order_owner on public.order_vendor_payouts
+for insert
+with check (public.current_user_is_order_buyer(order_vendor_payouts.order_id));
+
+drop policy if exists order_vendor_payouts_service_role_all on public.order_vendor_payouts;
+create policy order_vendor_payouts_service_role_all on public.order_vendor_payouts
 for all
 to service_role
 using (true)

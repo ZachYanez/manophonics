@@ -1,32 +1,33 @@
 import type { Metadata } from "next";
-import { DM_Serif_Display, Space_Grotesk } from "next/font/google";
+import { JetBrains_Mono } from "next/font/google";
 
 import { SiteHeader } from "@/components/SiteHeader";
 import { Providers } from "@/app/providers";
 
 import "./globals.css";
 
-const spaceGrotesk = Space_Grotesk({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  variable: "--font-space-grotesk",
-});
-
-const dmSerif = DM_Serif_Display({
-  subsets: ["latin"],
-  weight: "400",
-  variable: "--font-dm-serif",
+  variable: "--font-mono",
 });
 
 export const metadata: Metadata = {
-  title: "soundsource | Handmade Percussion Marketplace",
+  title: "soundsource | Boutique Handmade Instruments",
   description:
-    "Discover and sell handmade percussion instruments across North America with region-based discovery, vendor profiles, filtering, and shipping tracking.",
+    "Discover and buy handmade percussion and boutique electronic instruments from independent makers across North America. Region-based discovery, vendor profiles, and global shipping.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${spaceGrotesk.variable} ${dmSerif.variable}`}>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('soundsource-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();`,
+          }}
+        />
+      </head>
+      <body className={jetbrainsMono.variable}>
         <Providers>
           <div className="app-root">
             <SiteHeader />

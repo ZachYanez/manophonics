@@ -6,6 +6,8 @@ type StripeCheckoutSessionInput = {
   totalUsd: number;
   successUrl: string;
   cancelUrl: string;
+  policyVersion?: string;
+  policyAcceptedAt?: string;
 };
 
 export type StripeCheckoutSession = {
@@ -27,6 +29,22 @@ export type StripeWebhookEvent = {
       metadata?: Record<string, string | undefined> | null;
     };
   };
+};
+
+type StripeTransferInput = {
+  amountCents: number;
+  currency: string;
+  destinationAccountId: string;
+  transferGroup: string;
+  idempotencyKey: string;
+  metadata?: Record<string, string>;
+};
+
+export type StripeTransfer = {
+  id: string;
+  amount?: number;
+  currency?: string;
+  destination?: string;
 };
 
 const STRIPE_API_BASE_URL = "https://api.stripe.com/v1";
@@ -95,6 +113,8 @@ export async function createStripeCheckoutSession({
   totalUsd,
   successUrl,
   cancelUrl,
+  policyVersion,
+  policyAcceptedAt,
 }: StripeCheckoutSessionInput): Promise<StripeCheckoutSession> {
   const amountCents = Math.round(totalUsd * 100);
   if (amountCents <= 0) {
@@ -116,10 +136,21 @@ export async function createStripeCheckoutSession({
   );
   params.append(
     "line_items[0][price_data][product_data][description]",
-    "Handmade percussion instruments, shipping, and any selected import-cost estimate.",
+    "Handmade and boutique electronic instruments, shipping, and any selected import-cost estimate.",
   );
+  const metadata = {
+    order_id: orderId,
+    ...(policyVersion ? { policy_version: policyVersion } : {}),
+    ...(policyAcceptedAt ? { policy_accepted_at: policyAcceptedAt } : {}),
+  };
   params.append("metadata[order_id]", orderId);
-  appendMetadata(params, "payment_intent_data", { order_id: orderId });
+  if (policyVersion) {
+    params.append("metadata[policy_version]", policyVersion);
+  }
+  if (policyAcceptedAt) {
+    params.append("metadata[policy_accepted_at]", policyAcceptedAt);
+  }
+  appendMetadata(params, "payment_intent_data", metadata);
 
   const response = await fetch(`${STRIPE_API_BASE_URL}/checkout/sessions`, {
     method: "POST",
@@ -142,6 +173,55 @@ export async function createStripeCheckoutSession({
   }
 
   return session;
+}
+
+export async function createStripeTransfer({
+  amountCents,
+  currency,
+  destinationAccountId,
+  transferGroup,
+  idempotencyKey,
+  metadata = {},
+}: StripeTransferInput): Promise<StripeTransfer> {
+  if (amountCents <= 0) {
+    throw new Error("Stripe transfer requires a positive seller payout amount.");
+  }
+
+  if (!destinationAccountId) {
+    throw new Error("Stripe Connect destination account is missing.");
+  }
+
+  const params = new URLSearchParams();
+  params.append("amount", String(amountCents));
+  params.append("currency", currency.toLowerCase());
+  params.append("destination", destinationAccountId);
+  params.append("transfer_group", transferGroup);
+  for (const [key, value] of Object.entries(metadata)) {
+    params.append(`metadata[${key}]`, value);
+  }
+
+  const response = await fetch(`${STRIPE_API_BASE_URL}/transfers`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${stripeSecretKey()}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: params.toString(),
+    cache: "no-store",
+  });
+  const payload = await readStripeResponse(response);
+
+  if (!response.ok) {
+    throw new Error(stripeErrorMessage(payload));
+  }
+
+  const transfer = payload as StripeTransfer;
+  if (!transfer.id) {
+    throw new Error("Stripe did not return a transfer ID.");
+  }
+
+  return transfer;
 }
 
 function parseStripeSignature(header: string): { timestamp?: string; signatures: string[] } {
