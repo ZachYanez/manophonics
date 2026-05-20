@@ -52,6 +52,7 @@ export interface Vendor {
   id: string;
   slug: string;
   displayName: string;
+  profileImageUrl?: string;
   countrySlug: string;
   city: string;
   regionCode?: string;
@@ -143,6 +144,7 @@ export interface AccountProfile {
   name: string;
   email: string;
   phone: string;
+  avatarUrl?: string;
   role: UserRole;
   countrySlug: string;
   streetAddress: string;

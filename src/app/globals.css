@@ -990,6 +990,36 @@ select option {
   box-shadow: 0 0 0 1px rgba(0, 242, 255, 0.06);
 }
 
+.vendor-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+  min-width: 0;
+}
+
+.vendor-avatar,
+.vendor-profile-avatar,
+.profile-image-preview {
+  flex: 0 0 auto;
+  border: 1px solid rgba(0, 242, 255, 0.26);
+  background: var(--bg-soft);
+  color: var(--cyan);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background-position: center;
+  background-size: cover;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.vendor-avatar {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  font-size: 0.75rem;
+}
+
 .vendor-card h3 {
   margin: 0;
   font-size: 0.9rem;
@@ -1048,6 +1078,41 @@ select option {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text);
+}
+
+.vendor-profile-heading {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.vendor-profile-avatar {
+  width: clamp(4rem, 12vw, 6rem);
+  height: clamp(4rem, 12vw, 6rem);
+  border-radius: 50%;
+  font-size: 1.1rem;
+}
+
+.profile-image-field {
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-soft);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.9rem;
+  align-items: center;
+}
+
+.profile-image-preview {
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  font-size: 0.9rem;
+}
+
+.profile-image-field input[type="file"] {
+  padding: 0.45rem;
 }
 
 /* ── SALES TABLE ─────────────────────────────────────── */

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 
 import { instrumentCatalogByCategory, marketplaceCountries } from "@/lib/marketplace-data";
 import { useMarketplace } from "@/lib/marketplace-store";
@@ -110,6 +110,10 @@ const emptyShipFromForm: VendorShipFromAddress = {
   validationMessage: "",
 };
 
+function avatarStyle(url?: string) {
+  return url ? { backgroundImage: `url(${JSON.stringify(url)})` } : undefined;
+}
+
 export function AccountView() {
   const {
     account,
@@ -120,6 +124,7 @@ export function AccountView() {
     loginAccount,
     logoutAccount,
     addVendorListing,
+    uploadVendorProfileImage,
     buyerOrders,
     allVendors,
     allListings,
@@ -137,6 +142,8 @@ export function AccountView() {
   const [loginPassword, setLoginPassword] = useState("");
 
   const [profileForm, setProfileForm] = useState<AccountProfile>(emptyAccountForm);
+  const [profileImageMessage, setProfileImageMessage] = useState("");
+  const [profileImageUploading, setProfileImageUploading] = useState(false);
   const [shipFromForm, setShipFromForm] = useState<VendorShipFromAddress>(emptyShipFromForm);
   const [shipFromMessage, setShipFromMessage] = useState("");
 
@@ -240,6 +247,24 @@ export function AccountView() {
     event.preventDefault();
     const result = await saveAccount(profileForm);
     setMessage(result.message);
+  }
+
+  async function handleVendorProfileImageChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) {
+      return;
+    }
+
+    setProfileImageUploading(true);
+    setProfileImageMessage("Uploading profile photo...");
+    const result = await uploadVendorProfileImage(file);
+    setProfileImageMessage(result.message);
+    setProfileImageUploading(false);
+
+    if (result.ok && result.imageUrl) {
+      setProfileForm((prev) => ({ ...prev, avatarUrl: result.imageUrl }));
+      event.target.value = "";
+    }
   }
 
   async function handleVendorListingSubmit(event: FormEvent<HTMLFormElement>) {
@@ -692,6 +717,36 @@ export function AccountView() {
                 </label>
               ) : null}
             </div>
+
+            {profileForm.role === "vendor" ? (
+              <div className="profile-image-field">
+                <div
+                  className="profile-image-preview"
+                  style={avatarStyle(profileForm.avatarUrl)}
+                  aria-hidden="true"
+                >
+                  {profileForm.avatarUrl ? null : (
+                    <span>{profileForm.name.slice(0, 2).toUpperCase() || "SS"}</span>
+                  )}
+                </div>
+
+                <div>
+                  <label>
+                    Profile Photo
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={profileImageUploading}
+                      onChange={handleVendorProfileImageChange}
+                    />
+                  </label>
+                  <p className="muted-text">JPG, PNG, or WebP under 2 MB.</p>
+                  {profileImageMessage ? (
+                    <p className="status-message">{profileImageMessage}</p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
 
             <div className="account-actions-row">
               <button type="submit" className="primary-button">

@@ -12,6 +12,7 @@ create table if not exists public.profiles (
   region text not null default '',
   postal_code text not null,
   vendor_slug text,
+  avatar_url text,
   stripe_connect_account_id text,
   stripe_connect_charges_enabled boolean not null default false,
   stripe_connect_payouts_enabled boolean not null default false,
@@ -27,6 +28,7 @@ create table if not exists public.vendor_listings (
   user_id uuid not null references auth.users(id) on delete cascade,
   vendor_display_name text not null,
   vendor_slug text not null,
+  vendor_avatar_url text,
   country_slug text not null,
   title text not null,
   instrument_type text not null,
@@ -255,6 +257,7 @@ create table if not exists public.order_vendor_payouts (
 alter table public.profiles add column if not exists phone text not null default '';
 alter table public.profiles add column if not exists address_line2 text not null default '';
 alter table public.profiles add column if not exists region text not null default '';
+alter table public.profiles add column if not exists avatar_url text;
 alter table public.profiles add column if not exists stripe_connect_account_id text;
 alter table public.profiles add column if not exists stripe_connect_charges_enabled boolean not null default false;
 alter table public.profiles add column if not exists stripe_connect_payouts_enabled boolean not null default false;
@@ -263,6 +266,7 @@ alter table public.profiles add column if not exists seller_incentive_fee_bps in
 alter table public.profiles add column if not exists seller_incentive_ends_at timestamptz;
 
 alter table public.vendor_listings add column if not exists package_weight_lb numeric(8, 2) not null default 1 check (package_weight_lb > 0);
+alter table public.vendor_listings add column if not exists vendor_avatar_url text;
 alter table public.vendor_listings add column if not exists package_length_in numeric(8, 2) not null default 1 check (package_length_in > 0);
 alter table public.vendor_listings add column if not exists package_width_in numeric(8, 2) not null default 1 check (package_width_in > 0);
 alter table public.vendor_listings add column if not exists package_height_in numeric(8, 2) not null default 1 check (package_height_in > 0);
@@ -555,6 +559,55 @@ create policy vendor_listings_update_own on public.vendor_listings
 for update
 using (auth.uid() = user_id)
 with check (auth.uid() = user_id);
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'vendor-profile-images',
+  'vendor-profile-images',
+  true,
+  5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists vendor_profile_images_public_read on storage.objects;
+create policy vendor_profile_images_public_read on storage.objects
+for select
+using (bucket_id = 'vendor-profile-images');
+
+drop policy if exists vendor_profile_images_insert_own on storage.objects;
+create policy vendor_profile_images_insert_own on storage.objects
+for insert
+to authenticated
+with check (
+  bucket_id = 'vendor-profile-images'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+drop policy if exists vendor_profile_images_update_own on storage.objects;
+create policy vendor_profile_images_update_own on storage.objects
+for update
+to authenticated
+using (
+  bucket_id = 'vendor-profile-images'
+  and (storage.foldername(name))[1] = auth.uid()::text
+)
+with check (
+  bucket_id = 'vendor-profile-images'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+drop policy if exists vendor_profile_images_delete_own on storage.objects;
+create policy vendor_profile_images_delete_own on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id = 'vendor-profile-images'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
 
 drop policy if exists orders_select_own on public.orders;
 create policy orders_select_own on public.orders

@@ -10,6 +10,16 @@ type Props = {
   vendorSlug: string;
 };
 
+function vendorInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const initials = parts.slice(0, 2).map((part) => part[0]).join("");
+  return initials.toUpperCase() || "SS";
+}
+
+function avatarStyle(url?: string) {
+  return url ? { backgroundImage: `url(${JSON.stringify(url)})` } : undefined;
+}
+
 export function VendorProfileView({ vendorSlug }: Props) {
   const { allVendors, allListings, addToCart } = useMarketplace();
 
@@ -30,12 +40,24 @@ export function VendorProfileView({ vendorSlug }: Props) {
   return (
     <section className="page-section vendor-profile-page">
       <header className="vendor-profile-hero">
-        <p className="eyebrow">VENDOR PROFILE</p>
-        <h1>{vendor.displayName}</h1>
-        <p>
-          {vendor.city}
-          {vendor.regionName ? `, ${vendor.regionName}` : ""}, {getCountryNameBySlug(vendor.countrySlug)}
-        </p>
+        <div className="vendor-profile-heading">
+          <div
+            className="vendor-profile-avatar"
+            style={avatarStyle(vendor.profileImageUrl)}
+            aria-hidden="true"
+          >
+            {vendor.profileImageUrl ? null : <span>{vendorInitials(vendor.displayName)}</span>}
+          </div>
+          <div>
+            <p className="eyebrow">VENDOR PROFILE</p>
+            <h1>{vendor.displayName}</h1>
+            <p>
+              {vendor.city}
+              {vendor.regionName ? `, ${vendor.regionName}` : ""},{" "}
+              {getCountryNameBySlug(vendor.countrySlug)}
+            </p>
+          </div>
+        </div>
         <p>{vendor.bio}</p>
         <div className="vendor-pills">
           <span>{vendor.rating.toFixed(1)} rating</span>

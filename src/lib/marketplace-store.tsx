@@ -40,6 +40,7 @@ import {
 } from "@/types/marketplace";
 
 const CART_STORAGE_KEY = "soundsource-cart-v3";
+const VENDOR_PROFILE_IMAGE_BUCKET = "vendor-profile-images";
 const ORDER_SHIPMENT_SELECT =
   "id,order_id,vendor_slug,listing_id,listing_title,buyer_name,buyer_email,destination_street_address,destination_address_line2,destination_city,destination_region,destination_postal_code,destination_phone,destination_country_slug,package_weight_lb,package_length_in,package_width_in,package_height_in,origin_country_slug,hs_code,customs_description,materials_declaration,contains_endangered_materials,cites_permit_number,declared_value_usd,fragile,insurance_requested,insurance_value_usd,oversized,duty_payment_term,preferred_shipping_provider,quantity,status,carrier,tracking_number,selected_rate_id,selected_rate_provider,selected_rate_carrier,selected_rate_service,selected_rate_amount,selected_rate_currency,estimated_duties_usd,estimated_taxes_usd,estimated_fees_usd,estimated_import_total_usd,estimated_import_currency,shipping_provider,shipping_service,label_url,tracking_url,commercial_invoice_url,external_shipment_id,external_status,updated_at";
 
@@ -80,6 +81,7 @@ type MarketplaceContextValue = {
   loginAccount: (email: string, password: string) => Promise<ActionResult>;
   logoutAccount: () => Promise<void>;
   saveAccount: (profile: AccountProfile) => Promise<ActionResult>;
+  uploadVendorProfileImage: (file: File) => Promise<ActionResult & { imageUrl?: string }>;
   addVendorListing: (input: VendorListingInput) => Promise<Listing | null>;
   checkoutCart: (
     selectedRates?: LogisticsRateSelection[],
@@ -131,6 +133,7 @@ function profileRowToAccount(row: ProfileRow, email: string): AccountProfile {
     region: row.region ?? "",
     postalCode: row.postal_code,
     vendorSlug: row.vendor_slug ?? undefined,
+    avatarUrl: row.avatar_url ?? undefined,
   };
 }
 
@@ -147,7 +150,17 @@ function toProfileUpsert(profile: AccountProfile, userId: string) {
     region: profile.region,
     postal_code: profile.postalCode,
     vendor_slug: profile.role === "vendor" ? deriveVendorSlug(profile) : null,
+    avatar_url: profile.role === "vendor" ? profile.avatarUrl ?? null : null,
   };
+}
+
+function profileImageExtension(file: File): string {
+  const byType = file.type.split("/")[1];
+  if (byType === "jpeg") {
+    return "jpg";
+  }
+
+  return byType || "jpg";
 }
 
 export function MarketplaceProvider({ children }: { children: ReactNode }) {
@@ -569,10 +582,76 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         return { ok: false, message: error.message };
       }
 
+      if (profile.role === "vendor") {
+        const { error: listingError } = await supabase
+          .from("vendor_listings")
+          .update({
+            vendor_display_name: profile.name,
+            vendor_slug: deriveVendorSlug(profile),
+            country_slug: profile.countrySlug,
+            vendor_avatar_url: profile.avatarUrl ?? null,
+          })
+          .eq("user_id", session.user.id);
+
+        if (listingError) {
+          return { ok: false, message: listingError.message };
+        }
+      }
+
       await refreshMarketplace();
       return { ok: true, message: "Profile saved." };
     },
     [refreshMarketplace, supabase],
+  );
+
+  const uploadVendorProfileImage = useCallback(
+    async (file: File): Promise<ActionResult & { imageUrl?: string }> => {
+      if (!supabase || !account || account.role !== "vendor") {
+        return { ok: false, message: "Sign in as a vendor before uploading a profile photo." };
+      }
+
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        return { ok: false, message: "Use a JPG, PNG, or WebP image." };
+      }
+
+      if (file.size > 2 * 1024 * 1024) {
+        return { ok: false, message: "Profile photo must be under 2 MB." };
+      }
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session?.user) {
+        return { ok: false, message: "Sign in before uploading a profile photo." };
+      }
+
+      const extension = profileImageExtension(file);
+      const path = `${session.user.id}/profile.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from(VENDOR_PROFILE_IMAGE_BUCKET)
+        .upload(path, file, {
+          cacheControl: "3600",
+          contentType: file.type,
+          upsert: true,
+        });
+
+      if (uploadError) {
+        return { ok: false, message: uploadError.message };
+      }
+
+      const { data } = supabase.storage.from(VENDOR_PROFILE_IMAGE_BUCKET).getPublicUrl(path);
+      const imageUrl = `${data.publicUrl}?v=${Date.now()}`;
+      const nextProfile = { ...account, avatarUrl: imageUrl };
+      const saved = await saveAccount(nextProfile);
+
+      if (!saved.ok) {
+        return saved;
+      }
+
+      return { ok: true, message: "Profile photo saved.", imageUrl };
+    },
+    [account, saveAccount, supabase],
   );
 
   const addVendorListing = useCallback(
@@ -597,6 +676,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
         user_id: session.user.id,
         vendor_display_name: account.name,
         vendor_slug: deriveVendorSlug(account),
+        vendor_avatar_url: account.avatarUrl ?? null,
         country_slug: account.countrySlug,
         title: input.title,
         instrument_type: input.instrumentType,
@@ -810,6 +890,7 @@ export function MarketplaceProvider({ children }: { children: ReactNode }) {
     loginAccount,
     logoutAccount,
     saveAccount,
+    uploadVendorProfileImage,
     addVendorListing,
     checkoutCart,
     getListingById,

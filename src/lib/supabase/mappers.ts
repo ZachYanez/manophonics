@@ -22,6 +22,7 @@ export type ProfileRow = {
   region: string | null;
   postal_code: string;
   vendor_slug: string | null;
+  avatar_url: string | null;
 };
 
 export type VendorListingRow = {
@@ -29,6 +30,7 @@ export type VendorListingRow = {
   user_id: string;
   vendor_display_name: string;
   vendor_slug: string;
+  vendor_avatar_url: string | null;
   country_slug: string;
   title: string;
   instrument_type: string;
@@ -221,6 +223,7 @@ export function buildCommunityVendors(rows: VendorListingRow[]): Vendor[] {
       id: communityVendorId(row.vendor_slug),
       slug: row.vendor_slug,
       displayName: row.vendor_display_name,
+      profileImageUrl: row.vendor_avatar_url ?? undefined,
       countrySlug: row.country_slug,
       city: "Independent",
       bio: "Independent percussion maker on SoundSource.",
